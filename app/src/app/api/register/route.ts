@@ -8,10 +8,11 @@ import {
 import { getAdminAuth, getAdminDb } from "@/lib/firebase/admin";
 import type { RegistrationResult } from "@/lib/registration/types";
 import {
-  generateParticipantUid,
+  formatParticipantUid,
   generateTeamId,
   hashTeamName,
   normalizeTeamName,
+  toTeamUidSlug,
 } from "@/lib/registration/uid";
 import { validateRegistration } from "@/lib/registration/validate";
 
@@ -56,21 +57,34 @@ export async function POST(request: Request) {
 
   const { teamName, college, difficulty, members } = parsed.data;
   const normalizedName = normalizeTeamName(teamName);
-  const teamNameHash = hashTeamName(normalizedName);
+  const teamSlug = toTeamUidSlug(teamName);
+  if (teamSlug.length < 2) {
+    return jsonNoStore(
+      {
+        error: "Please fix the highlighted fields.",
+        fieldErrors: {
+          teamName: "Team name must contain at least 2 letters or numbers.",
+        },
+      },
+      { status: 400 },
+    );
+  }
+  const teamNameHash = hashTeamName(teamSlug.toLowerCase());
   const db = getAdminDb();
   const adminAuth = getAdminAuth();
   const createdAuthUids: string[] = [];
 
   async function rollbackAuthUsers() {
-    if (createdAuthUids.length === 0) return;
+    const uids = createdAuthUids.splice(0);
+    if (uids.length === 0) return;
     const results = await Promise.allSettled(
-      createdAuthUids.map((uid) => adminAuth.deleteUser(uid)),
+      uids.map((uid) => adminAuth.deleteUser(uid)),
     );
     results.forEach((res, idx) => {
       if (res.status === "rejected") {
         console.error(
           "[register] Failed to rollback auth user:",
-          createdAuthUids[idx],
+          uids[idx],
           res.reason,
         );
       }
@@ -197,7 +211,6 @@ export async function POST(request: Request) {
         throw new IdAllocationError("Could not allocate a unique team ID.");
       }
 
-      const usedLowerUids = new Set<string>();
       const assignedMembers: Array<{
         authUid: string;
         name: string;
@@ -208,28 +221,17 @@ export async function POST(request: Request) {
         lowerUid: string;
       }> = [];
 
-      for (const m of createdMembers) {
-        let participantUid = "";
-        let lowerUid = "";
-
-        for (let attempt = 0; attempt < 5; attempt++) {
-          const candidate = generateParticipantUid();
-          const lower = candidate.toLowerCase();
-          if (usedLowerUids.has(lower) || !isSafeDocId(lower)) continue;
-
-          const uidSnap = await tx.get(db.collection("uids").doc(lower));
-          if (!uidSnap.exists) {
-            participantUid = candidate;
-            lowerUid = lower;
-            usedLowerUids.add(lower);
-            break;
-          }
+      for (let i = 0; i < createdMembers.length; i++) {
+        const m = createdMembers[i];
+        const participantUid = formatParticipantUid(teamSlug, i);
+        const lowerUid = participantUid.toLowerCase();
+        if (!isSafeDocId(lowerUid)) {
+          throw new IdAllocationError("Generated participant UID is invalid.");
         }
 
-        if (!participantUid) {
-          throw new IdAllocationError(
-            "Could not allocate a unique participant UID.",
-          );
+        const uidSnap = await tx.get(db.collection("uids").doc(lowerUid));
+        if (uidSnap.exists) {
+          throw new TeamNameTakenError();
         }
 
         assignedMembers.push({ ...m, participantUid, lowerUid });
@@ -238,6 +240,7 @@ export async function POST(request: Request) {
       tx.set(teamNameRef, {
         teamId,
         normalizedName,
+        uidSlug: teamSlug,
         createdAt: now,
       });
 
@@ -245,6 +248,7 @@ export async function POST(request: Request) {
         id: teamId,
         name: teamName,
         normalizedName,
+        uidSlug: teamSlug,
         college,
         difficulty,
         memberUids: assignedMembers.map((m) => m.participantUid),
