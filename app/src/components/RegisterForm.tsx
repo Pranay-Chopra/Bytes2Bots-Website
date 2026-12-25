@@ -1,0 +1,267 @@
+"use client";
+
+import Link from "next/link";
+import { useId, useState, type FormEvent } from "react";
+import { accentBtn, ghostBtn } from "@/components/styles";
+import {
+  TEAM_SIZE,
+  DIFFICULTY_OPTIONS,
+  type RegistrationRequest,
+  type RegistrationResult,
+  type RegistrationErrorResponse,
+} from "@/lib/registration/types";
+type Labels = Record<string, string>;
+const difficultyLabels: Labels = { EAS: "Easy", MED: "Medium", HRD: "Hard" };
+const panel = "rounded-3xl border border-line bg-surface p-5 sm:p-8";
+const heading = "text-2xl font-bold tracking-tight";
+const grid = "grid gap-5 sm:grid-cols-2";
+const control =
+  "mt-2 block min-h-12 w-full rounded-xl border border-line-strong bg-paper px-3 text-base font-normal text-ink focus:border-accent aria-invalid:border-red-600 dark:aria-invalid:border-red-400";
+const errorText =
+  "mt-1 block text-sm font-normal text-red-700 dark:text-red-400";
+
+export function RegisterFormSkeleton() {
+  return (
+    <div
+      role="status"
+      className={`${panel} space-y-6 motion-safe:animate-pulse`}
+    >
+      <span className="sr-only">Loading registration form…</span>
+      <div className="h-7 w-40 rounded bg-line" />
+      <div className={grid}>
+        {Array.from({ length: 6 }, (_, i) => (
+          <div key={i} className="h-14 rounded-xl bg-paper" />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+type Props = { onSuccess: (data: RegistrationResult) => void };
+
+export function RegisterForm({ onSuccess }: Props) {
+  const id = useId();
+  const [rows, setRows] = useState(() =>
+    Array.from({ length: TEAM_SIZE.min }, (_, i) => i),
+  );
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<RegistrationErrorResponse | null>(null);
+  const fields = error?.fieldErrors;
+
+  function updateRows(next: number[]) {
+    if (next.length < TEAM_SIZE.min || next.length > TEAM_SIZE.max) return;
+    setRows(next);
+    setError(null);
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (loading) return;
+    const form = event.currentTarget;
+    const values = new FormData(form);
+    const read = (key: string) => String(values.get(key) ?? "");
+    const difficulty = DIFFICULTY_OPTIONS.find((d) => d === read("difficulty"));
+    if (!difficulty) return;
+
+    const request: RegistrationRequest = {
+      teamName: read("teamName"),
+      college: read("college"),
+      difficulty,
+      members: rows.map((_, i) => ({
+        name: read(`members.${i}.name`),
+        college: read(`members.${i}.college`),
+        mobile: read(`members.${i}.mobile`),
+        email: read(`members.${i}.email`),
+        password: read(`members.${i}.password`),
+      })),
+    };
+
+    setLoading(true);
+    setError(null);
+    let result: RegistrationResult;
+    try {
+      const response = await fetch("/api/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify(request),
+      });
+      if (response.status !== 201) {
+        const data = (await response
+          .json()
+          .catch(() => null)) as RegistrationErrorResponse | null;
+        setError(
+          data?.error
+            ? data
+            : { error: "Registration failed. Please try again." },
+        );
+        return;
+      }
+      result = await response.json();
+    } catch {
+      setError({
+        error:
+          "Couldn’t confirm registration. Check your connection and try again.",
+      });
+      return;
+    } finally {
+      setLoading(false);
+    }
+
+    form
+      .querySelectorAll<HTMLInputElement>('input[type="password"]')
+      .forEach((input) => {
+        input.value = "";
+      });
+    onSuccess(result);
+  }
+
+  function field(name: string, label: string, type = "text", hint?: string) {
+    const message = fields?.[name];
+    const inputId = `${id}-${name}`;
+    return (
+      <div className="min-w-0">
+        <label htmlFor={inputId} className="text-sm font-semibold">
+          {label}
+        </label>
+        <input
+          id={inputId}
+          name={name}
+          type={type}
+          required={!name.endsWith(".college")}
+          autoComplete={type === "password" ? "new-password" : "off"}
+          className={control}
+          aria-invalid={!!message}
+          aria-describedby={message || hint ? `${inputId}-note` : undefined}
+        />
+        <div id={`${inputId}-note`}>
+          {hint && <p className="mt-1 text-sm text-muted">{hint}</p>}
+          {message && <p className={errorText}>{message}</p>}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <form noValidate onSubmit={submit} aria-busy={loading} className="text-ink">
+      <fieldset disabled={loading} className="min-w-0 space-y-6">
+        <section className={panel}>
+          <h2 className={heading}>Team details</h2>
+          <div className={`mt-6 ${grid}`}>
+            {field("teamName", "Team name")}
+            {field("college", "Team college")}
+            <div>
+              <label htmlFor={id} className="text-sm font-semibold">
+                Difficulty
+              </label>
+              <select
+                id={id}
+                name="difficulty"
+                className={control}
+                aria-invalid={!!fields?.difficulty}
+                aria-describedby={
+                  fields?.difficulty ? `${id}-error` : undefined
+                }
+              >
+                {DIFFICULTY_OPTIONS.map((option) => (
+                  <option key={option} value={option}>
+                    {difficultyLabels[option] ??
+                      option[0].toUpperCase() + option.slice(1)}
+                  </option>
+                ))}
+              </select>
+              {fields?.difficulty && (
+                <p id={`${id}-error`} className={errorText}>
+                  {fields.difficulty}
+                </p>
+              )}
+            </div>
+          </div>
+        </section>
+
+        <section className={panel}>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className={heading}>Team members</h2>
+            <span aria-live="polite" className="font-mono text-sm text-muted">
+              {rows.length} / {TEAM_SIZE.max}
+            </span>
+          </div>
+          {fields?.members && <p className={errorText}>{fields.members}</p>}
+          {rows.map((key, i) => {
+            const prefix = `members.${i}`;
+            return (
+              <div key={key} className="mt-6 border-t border-line py-5">
+                <div className="mb-4 flex items-center justify-between">
+                  <h3 className="text-lg font-bold">Member {i + 1}</h3>
+                  {rows.length > TEAM_SIZE.min && (
+                    <button
+                      type="button"
+                      className="py-2 text-sm font-semibold text-red-700 dark:text-red-400 hover:underline"
+                      aria-label={`Remove member ${i + 1}`}
+                      onClick={() => updateRows(rows.filter((n) => n !== key))}
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
+                {fields?.[prefix] && (
+                  <p className={errorText}>{fields[prefix]}</p>
+                )}
+                <div className={grid}>
+                  {field(`${prefix}.name`, "Full name")}
+                  {field(
+                    `${prefix}.college`,
+                    "College (optional)",
+                    "text",
+                    "Leave blank to use the team college.",
+                  )}
+                  {field(`${prefix}.mobile`, "Mobile number", "tel")}
+                  {field(`${prefix}.email`, "Email address", "email")}
+                  {field(
+                    `${prefix}.password`,
+                    "Password",
+                    "password",
+                    "Use 8–128 characters.",
+                  )}
+                </div>
+              </div>
+            );
+          })}
+          <button
+            type="button"
+            className={`${ghostBtn} disabled:opacity-50`}
+            disabled={rows.length >= TEAM_SIZE.max}
+            onClick={() => updateRows([...rows, Math.max(...rows) + 1])}
+          >
+            + Add member
+          </button>
+        </section>
+
+        {error && (
+          <div
+            role="alert"
+            className="rounded-xl border border-red-500/40 bg-red-500/10 p-4 text-red-700 dark:text-red-300"
+          >
+            {error.error}
+          </div>
+        )}
+        <div className="flex flex-wrap items-center gap-5">
+          <button
+            type="submit"
+            disabled={loading}
+            className={`${accentBtn} disabled:opacity-60`}
+          >
+            {loading ? "Registering…" : "Register team"}
+          </button>
+          <Link
+            href="/login"
+            prefetch={false}
+            className="text-sm font-semibold underline underline-offset-4"
+          >
+            Already registered? Log in
+          </Link>
+        </div>
+      </fieldset>
+    </form>
+  );
+}
