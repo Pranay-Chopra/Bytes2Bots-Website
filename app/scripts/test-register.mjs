@@ -22,6 +22,14 @@ function hasNoStoreCacheControl(response) {
     .includes("no-store");
 }
 
+function toTeamUidSlug(name) {
+  return name
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
 async function postRegister({ headers = {}, body } = {}) {
   const response = await fetch(REGISTER_URL, {
     method: "POST",
@@ -107,7 +115,7 @@ await runTest(
 );
 
 await runTest(
-  "Invalid team payload returns 400 with fieldErrors for teamName, college, difficulty, and members",
+  "Invalid team payload (including old difficulty 'easy') returns 400 with fieldErrors for teamName, college, difficulty, and members",
   async () => {
     const { response, json } = await postRegister({
       headers: {
@@ -116,7 +124,7 @@ await runTest(
       body: JSON.stringify({
         teamName: "A",
         college: "X",
-        difficulty: "expert",
+        difficulty: "easy",
         members: [],
       }),
     });
@@ -138,11 +146,89 @@ await runTest(
     );
     assert.equal(
       json?.fieldErrors?.difficulty,
-      "Select a valid difficulty option.",
+      "Select a valid difficulty (EAS, MED, or HRD).",
     );
     assert.equal(
       json?.fieldErrors?.members,
-      "Team must have between 1 and 4 member(s).",
+      "Team must have between 2 and 4 member(s).",
+    );
+  },
+);
+
+await runTest(
+  "Single-member team payload returns 400 with fieldErrors.members",
+  async () => {
+    const { response, json } = await postRegister({
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        teamName: "Solo Squad",
+        college: "Test Institute of Technology",
+        difficulty: "EAS",
+        members: [
+          {
+            name: "Only Member",
+            mobile: "+91 98765-43210",
+            email: "solo.member@example.com",
+            password: "validPassword123",
+          },
+        ],
+      }),
+    });
+
+    assert.equal(response.status, 400, `Expected 400, got ${response.status}`);
+    assert.equal(
+      hasNoStoreCacheControl(response),
+      true,
+      `Expected Cache-Control to include no-store, got "${response.headers.get("cache-control")}"`,
+    );
+    assert.equal(json?.error, "Please fix the highlighted fields.");
+    assert.equal(
+      json?.fieldErrors?.members,
+      "Team must have between 2 and 4 member(s).",
+    );
+  },
+);
+
+await runTest(
+  "Team name '@@' returns 400 with alphanumeric fieldErrors.teamName",
+  async () => {
+    const { response, json } = await postRegister({
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        teamName: "@@",
+        college: "Test Institute of Technology",
+        difficulty: "MED",
+        members: [
+          {
+            name: "First Member",
+            mobile: "+91 98765-43210",
+            email: "first.symbol@example.com",
+            password: "validPassword123",
+          },
+          {
+            name: "Second Member",
+            mobile: "9876543210",
+            email: "second.symbol@example.com",
+            password: "validPassword123",
+          },
+        ],
+      }),
+    });
+
+    assert.equal(response.status, 400, `Expected 400, got ${response.status}`);
+    assert.equal(
+      hasNoStoreCacheControl(response),
+      true,
+      `Expected Cache-Control to include no-store, got "${response.headers.get("cache-control")}"`,
+    );
+    assert.equal(json?.error, "Please fix the highlighted fields.");
+    assert.equal(
+      json?.fieldErrors?.teamName,
+      "Team name must contain at least 2 letters or numbers.",
     );
   },
 );
@@ -157,7 +243,7 @@ await runTest(
       body: JSON.stringify({
         teamName: "Byte Runners",
         college: "Test Institute of Technology",
-        difficulty: "medium",
+        difficulty: "MED",
         members: [
           {
             name: "A",
@@ -228,8 +314,12 @@ await runTest(
 if (RUN_WRITE_TESTS) {
   const runId = `${Date.now()}-${randomBytes(3).toString("hex")}`;
   const uniqueTeamName = `Register Test ${runId}`;
-  const uniqueEmail = `b2b-register-test-${runId}@example.com`;
-  const altEmail = `b2b-register-dup-team-${runId}@example.com`;
+  const expectedTeamSlug = toTeamUidSlug(uniqueTeamName);
+  const uniqueEmail1 = `b2b-register-test-1-${runId}@example.com`;
+  const uniqueEmail2 = `b2b-register-test-2-${runId}@example.com`;
+  const altEmail1 = `b2b-register-dup-team-1-${runId}@example.com`;
+  const altEmail2 = `b2b-register-dup-team-2-${runId}@example.com`;
+  const altEmail3 = `b2b-register-dup-email-2-${runId}@example.com`;
 
   await runTest("Successful registration returns 201", async () => {
     const { response, json } = await postRegister({
@@ -239,12 +329,18 @@ if (RUN_WRITE_TESTS) {
       body: JSON.stringify({
         teamName: uniqueTeamName,
         college: "Test Engineering College",
-        difficulty: "easy",
+        difficulty: "EAS",
         members: [
           {
             name: "Test Participant One",
             mobile: "+91 98765-43210",
-            email: uniqueEmail,
+            email: uniqueEmail1,
+            password: "TestPassword123!",
+          },
+          {
+            name: "Test Participant Two",
+            mobile: "9876543210",
+            email: uniqueEmail2,
             password: "TestPassword123!",
           },
         ],
@@ -260,14 +356,28 @@ if (RUN_WRITE_TESTS) {
     assert.match(json?.team?.id ?? "", /^TEAM-[A-HJ-NP-Z2-9]{6}$/);
     assert.equal(json?.team?.name, uniqueTeamName);
     assert.equal(json?.team?.college, "Test Engineering College");
-    assert.equal(json?.team?.difficulty, "easy");
+    assert.equal(json?.team?.difficulty, "EAS");
     assert.equal(Array.isArray(json?.participants), true);
-    assert.equal(json?.participants?.length, 1);
+    assert.equal(json?.participants?.length, 2);
     assert.equal(json?.participants?.[0]?.name, "Test Participant One");
-    assert.equal(json?.participants?.[0]?.email, uniqueEmail);
+    assert.equal(json?.participants?.[0]?.email, uniqueEmail1);
+    assert.equal(
+      json?.participants?.[0]?.participantUid,
+      `${expectedTeamSlug}-01`,
+    );
     assert.match(
       json?.participants?.[0]?.participantUid ?? "",
-      /^B2B-[A-HJ-NP-Z2-9]{6}$/,
+      /^[A-Z0-9]+(?:-[A-Z0-9]+)*-01$/,
+    );
+    assert.equal(json?.participants?.[1]?.name, "Test Participant Two");
+    assert.equal(json?.participants?.[1]?.email, uniqueEmail2);
+    assert.equal(
+      json?.participants?.[1]?.participantUid,
+      `${expectedTeamSlug}-02`,
+    );
+    assert.match(
+      json?.participants?.[1]?.participantUid ?? "",
+      /^[A-Z0-9]+(?:-[A-Z0-9]+)*-02$/,
     );
   });
 
@@ -279,12 +389,18 @@ if (RUN_WRITE_TESTS) {
       body: JSON.stringify({
         teamName: `  ${uniqueTeamName.toUpperCase()}  `,
         college: "Test Engineering College",
-        difficulty: "easy",
+        difficulty: "MED",
         members: [
           {
-            name: "Test Participant Two",
-            mobile: "9876543210",
-            email: altEmail,
+            name: "Test Participant Three",
+            mobile: "9876543211",
+            email: altEmail1,
+            password: "TestPassword123!",
+          },
+          {
+            name: "Test Participant Four",
+            mobile: "9876543212",
+            email: altEmail2,
             password: "TestPassword123!",
           },
         ],
@@ -312,12 +428,18 @@ if (RUN_WRITE_TESTS) {
       body: JSON.stringify({
         teamName: `Register Test DupEmail ${runId}`,
         college: "Test Engineering College",
-        difficulty: "hard",
+        difficulty: "HRD",
         members: [
           {
-            name: "Test Participant Three",
-            mobile: "9876543211",
-            email: uniqueEmail,
+            name: "Test Participant Five",
+            mobile: "9876543213",
+            email: uniqueEmail1,
+            password: "TestPassword123!",
+          },
+          {
+            name: "Test Participant Six",
+            mobile: "9876543214",
+            email: altEmail3,
             password: "TestPassword123!",
           },
         ],
