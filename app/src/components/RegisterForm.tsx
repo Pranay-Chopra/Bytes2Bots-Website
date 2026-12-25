@@ -16,9 +16,8 @@ const panel = "rounded-3xl border border-line bg-surface p-5 sm:p-8";
 const heading = "text-2xl font-bold tracking-tight";
 const grid = "grid gap-5 sm:grid-cols-2";
 const control =
-  "mt-2 block min-h-12 w-full rounded-xl border border-line-strong bg-paper px-3 text-base font-normal text-ink focus:border-accent aria-invalid:border-red-600 dark:aria-invalid:border-red-400";
-const errorText =
-  "mt-1 block text-sm font-normal text-red-700 dark:text-red-400";
+  "mt-2 block min-h-12 w-full rounded-xl border border-line-strong bg-paper px-3 text-base font-normal text-ink focus:border-accent aria-invalid:border-red-600";
+const errorText = "mt-1 block text-sm font-normal text-red-700";
 
 export function RegisterFormSkeleton() {
   return (
@@ -196,7 +195,7 @@ export function RegisterForm({ onSuccess }: Props) {
                   {rows.length > TEAM_SIZE.min && (
                     <button
                       type="button"
-                      className="py-2 text-sm font-semibold text-red-700 dark:text-red-400 hover:underline"
+                      className="py-2 text-sm font-semibold text-red-700 hover:underline"
                       aria-label={`Remove member ${i + 1}`}
                       onClick={() => updateRows(rows.filter((n) => n !== key))}
                     >
@@ -240,7 +239,7 @@ export function RegisterForm({ onSuccess }: Props) {
         {error && (
           <div
             role="alert"
-            className="rounded-xl border border-red-500/40 bg-red-500/10 p-4 text-red-700 dark:text-red-300"
+            className="rounded-xl border border-red-500/40 bg-red-500/10 p-4 text-red-700"
           >
             {error.error}
           </div>
