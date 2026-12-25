@@ -16,13 +16,20 @@ export function normalizeTeamName(name: string): string {
   return name.trim().replace(/\s+/g, " ").toLowerCase();
 }
 
-export function hashTeamName(normalizedName: string): string {
-  return createHash("sha256").update(normalizedName).digest("hex");
+export function toTeamUidSlug(name: string): string {
+  return name
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
 }
 
-// Placeholder format pending final confirmation.
-export function generateParticipantUid(): string {
-  return `B2B-${randomCode(6)}`;
+export function hashTeamName(key: string): string {
+  return createHash("sha256").update(key).digest("hex");
+}
+
+export function formatParticipantUid(teamSlug: string, index: number): string {
+  return `${teamSlug}-${String(index + 1).padStart(2, "0")}`;
 }
 
 export function generateTeamId(): string {

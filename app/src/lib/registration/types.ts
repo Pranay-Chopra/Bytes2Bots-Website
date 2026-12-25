@@ -1,9 +1,9 @@
 export const TEAM_SIZE = {
-  min: 1, // TODO: confirm with Pranay (content.ts says [TBD])
-  max: 4, // TODO: confirm with Pranay
+  min: 2,
+  max: 4,
 } as const;
 
-export const DIFFICULTY_OPTIONS = ["easy", "medium", "hard"] as const; // TODO: confirm allowed values with Pranay
+export const DIFFICULTY_OPTIONS = ["EAS", "MED", "HRD"] as const;
 
 export type DifficultyOption = (typeof DIFFICULTY_OPTIONS)[number];
 
@@ -12,7 +12,7 @@ export interface RegistrationMemberInput {
   college?: string;
   mobile: string;
   email: string;
-  password: string; // TODO: adjust if Pranay prefers auto-generated / email reset
+  password: string;
 }
 
 export interface RegistrationRequest {

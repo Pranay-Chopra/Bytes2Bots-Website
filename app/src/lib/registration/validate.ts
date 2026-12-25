@@ -1,4 +1,8 @@
-import { DIFFICULTY_OPTIONS, TEAM_SIZE, type DifficultyOption } from "./types";
+import {
+  DIFFICULTY_OPTIONS,
+  TEAM_SIZE,
+  type DifficultyOption,
+} from "./types";
 
 export interface ValidatedMember {
   name: string;
@@ -42,6 +46,9 @@ export function validateRegistration(body: unknown): ValidationOutcome {
     typeof raw.teamName === "string" ? collapseSpaces(raw.teamName) : "";
   if (teamName.length < 2 || teamName.length > 80) {
     fieldErrors.teamName = "Team name must be between 2 and 80 characters.";
+  } else if (teamName.replace(/[^A-Za-z0-9]/g, "").length < 2) {
+    fieldErrors.teamName =
+      "Team name must contain at least 2 letters or numbers.";
   }
 
   const teamCollege =
@@ -52,10 +59,10 @@ export function validateRegistration(body: unknown): ValidationOutcome {
 
   const rawDifficulty =
     typeof raw.difficulty === "string"
-      ? raw.difficulty.trim().toLowerCase()
+      ? raw.difficulty.trim().toUpperCase()
       : "";
   if (!isDifficultyOption(rawDifficulty)) {
-    fieldErrors.difficulty = "Select a valid difficulty option.";
+    fieldErrors.difficulty = "Select a valid difficulty (EAS, MED, or HRD).";
   }
 
   if (!Array.isArray(raw.members)) {
