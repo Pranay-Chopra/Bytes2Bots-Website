@@ -1,18 +1,29 @@
-1. Simple email/passowrd or UID/password
+=> 1. Simple email/passowrd or UID/password
+
 2. Types of problems TBD
-3. Individual login
-4. Firebase
-5. Roles: Super Admin (default: 24dec033, 24uec203), User Admin, Problem Admin
-6. OAuth for Admin Login
+
+=> 3. Individual login
+
+=> 4. Firebase
+
+5. Roles: Super Admin (default: 24dec033, 24uec203), User Admin, Problem Admin -> Ishan
+
+=> 6. OAuth for Admin Login
 
 7. Problem add -> MarkDown + HTML, correct, answer format, GitHub/Google Drive/MediaFire file upload (no S3 bucket)
 
-8. Protected leaderboard
+8. Protected leaderboard -> Sanyam
 
-9. Public registration window: 2 Parts: Team Registration + Member Registration -> Team: Team name, college, difficulty, add member button; Member: Member name, optional college, mobile, email id
+=> 9. Public registration window: 2 Parts: Team Registration + Member Registration -> Team: Team name, college, difficulty, add member button; Member: Member name, optional college, mobile, email id
 
-Landing page: photos, brief description, rules, contact us, primary CTA: register, secondary CTA: login
+=> Landing page: photos, brief description, rules, contact us, primary CTA: register, secondary CTA: login
 
 10. private GH repo, right click disable, alt, ctrl, fn key grab and discard, server side rendering of quiz portal with obfuscated JS
 
-11. vercel server + custom domain
+=> 11. vercel server + custom domain
+
+12. Razorpay integration (Acc. No + PAN) -> Pranay
+
+13. UI Inspo + Content -> Sanchi
+
+14. Testing -> Avneet
