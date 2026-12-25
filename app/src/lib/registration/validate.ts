@@ -1,8 +1,4 @@
-import {
-  DIFFICULTY_OPTIONS,
-  TEAM_SIZE,
-  type DifficultyOption,
-} from "./types";
+import { DIFFICULTY_OPTIONS, TEAM_SIZE, type DifficultyOption } from "./types";
 
 export interface ValidatedMember {
   name: string;
