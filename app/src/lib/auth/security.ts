@@ -12,7 +12,14 @@ export function verifySameOrigin(request: Request): boolean {
     const originUrl = new URL(origin);
     const configuredAppUrl = process.env.APP_URL?.trim();
     if (configuredAppUrl) {
-      return originUrl.origin === new URL(configuredAppUrl).origin;
+      let expectedOrigin: string;
+      try {
+        expectedOrigin = new URL(configuredAppUrl).origin;
+      } catch {
+        console.warn("[auth/security] Invalid APP_URL configuration.");
+        return false;
+      }
+      return originUrl.origin === expectedOrigin;
     }
 
     const hostHeader =
