@@ -131,8 +131,15 @@ export async function POST(request: Request) {
       .collection("users")
       .doc(decoded.uid)
       .get();
-    const userData = userSnap.exists ? userSnap.data() : undefined;
-    if (userData?.disabled === true) {
+    if (!userSnap.exists) {
+      return jsonNoStore(
+        { error: "This account is no longer active." },
+        { status: 403 },
+      );
+    }
+
+    const userData = userSnap.data();
+    if (!userData || userData.disabled === true) {
       return jsonNoStore(
         { error: "This account has been disabled." },
         { status: 403 },
@@ -150,12 +157,12 @@ export async function POST(request: Request) {
         role: "participant",
         authType: "participant",
         participantUid:
-          typeof userData?.participantUid === "string"
+          typeof userData.participantUid === "string"
             ? userData.participantUid
             : null,
-        teamId: typeof userData?.teamId === "string" ? userData.teamId : null,
+        teamId: typeof userData.teamId === "string" ? userData.teamId : null,
         displayName:
-          typeof userData?.displayName === "string"
+          typeof userData.displayName === "string"
             ? userData.displayName
             : typeof decoded.name === "string"
               ? decoded.name

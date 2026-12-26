@@ -57,8 +57,10 @@ export async function getSession(): Promise<AuthSession | null> {
         .collection("users")
         .doc(decoded.uid)
         .get();
-      const userData = userSnap.exists ? userSnap.data() : undefined;
-      if (userData?.disabled === true) return null;
+      if (!userSnap.exists) return null;
+
+      const userData = userSnap.data();
+      if (!userData || userData.disabled === true) return null;
 
       return {
         uid: decoded.uid,
@@ -67,12 +69,12 @@ export async function getSession(): Promise<AuthSession | null> {
         authType: "participant",
         provider,
         participantUid:
-          typeof userData?.participantUid === "string"
+          typeof userData.participantUid === "string"
             ? userData.participantUid
             : null,
-        teamId: typeof userData?.teamId === "string" ? userData.teamId : null,
+        teamId: typeof userData.teamId === "string" ? userData.teamId : null,
         displayName:
-          typeof userData?.displayName === "string"
+          typeof userData.displayName === "string"
             ? userData.displayName
             : typeof decoded.name === "string"
               ? decoded.name

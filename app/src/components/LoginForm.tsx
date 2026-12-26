@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useId, useState } from "react";
 import { signInWithGoogleForIdToken } from "../lib/firebase-client";
 
@@ -15,6 +16,7 @@ interface SessionUser {
 }
 
 export function LoginForm() {
+  const router = useRouter();
   const identifierId = useId();
   const passwordId = useId();
 
@@ -44,7 +46,11 @@ export function LoginForm() {
           const data = (await res.json().catch(() => null)) as {
             user?: SessionUser;
           } | null;
-          setSession(data?.user ?? null);
+          const user = data?.user ?? null;
+          setSession(user);
+          if (user?.authType === "admin") {
+            router.replace("/admin");
+          }
         }
       } catch {
         // Ignore network errors on initial session check.
@@ -57,7 +63,7 @@ export function LoginForm() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [router]);
 
   async function handleSubmit(event: { preventDefault(): void }) {
     event.preventDefault();
@@ -128,6 +134,9 @@ export function LoginForm() {
 
       setPassword("");
       setSession(data.user);
+      if (data.user.authType === "admin") {
+        router.replace("/admin");
+      }
     } catch (err) {
       const code =
         typeof err === "object" && err !== null && "code" in err
@@ -140,7 +149,9 @@ export function LoginForm() {
         return;
       }
       if (code === "auth/popup-blocked") {
-        setError("Popup blocked. Allow popups for this site and try again.");
+        setError(
+          "Popup blocked. Allow popups for this site (or disable ad/content blockers blocking Firebase) and try again.",
+        );
         return;
       }
       if (code === "auth/unauthorized-domain") {
@@ -231,6 +242,30 @@ export function LoginForm() {
             )}
           </dl>
         </div>
+
+        {session.authType === "admin" && (
+          <div className="space-y-3">
+            <p className="text-sm text-zinc-600 dark:text-zinc-400">
+              Redirecting to admin console…
+            </p>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <Link
+                href="/admin"
+                prefetch={false}
+                className="inline-flex min-h-11 items-center justify-center rounded-md bg-zinc-900 px-4 text-sm font-medium text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-zinc-200"
+              >
+                Open admin console
+              </Link>
+              <Link
+                href="/leaderboard"
+                prefetch={false}
+                className="inline-flex min-h-11 items-center justify-center rounded-md border border-zinc-300 px-4 text-sm font-medium text-zinc-900 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-100 dark:hover:bg-zinc-800"
+              >
+                Open leaderboard
+              </Link>
+            </div>
+          </div>
+        )}
 
         {error && (
           <p
