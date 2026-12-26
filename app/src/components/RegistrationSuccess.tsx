@@ -96,8 +96,8 @@ export function RegistrationSuccess({ data }: { data: RegistrationResult }) {
 
       <p className="mt-6 max-w-xl text-sm leading-relaxed text-muted">
         Save your team ID for reference and each participant&apos;s UID
-        somewhere safe before closing this tab — you can log in with your
-        email or UID and password, and we can&apos;t show this screen again.
+        somewhere safe before closing this tab — you can log in with your email
+        or UID and password, and we can&apos;t show this screen again.
       </p>
 
       <div className="mt-8">
