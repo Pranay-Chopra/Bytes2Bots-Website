@@ -140,7 +140,7 @@ export function LoginForm() {
         return;
       }
       if (code === "auth/popup-blocked") {
-        setError("Popup blocked. Allow popups for localhost and try again.");
+        setError("Popup blocked. Allow popups for this site and try again.");
         return;
       }
       if (code === "auth/unauthorized-domain") {

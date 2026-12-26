@@ -29,5 +29,8 @@
     "prettier": "^3.10.3",
     "tailwindcss": "4.3.3",
     "typescript": "^5"
+  },
+  "overrides": {
+    "jose": "^5.0.0"
   }
 }

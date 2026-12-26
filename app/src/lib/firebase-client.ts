@@ -1,5 +1,13 @@
 "use client";
 
+import { getApps, initializeApp } from "firebase/app";
+import {
+  getAuth,
+  GoogleAuthProvider,
+  signInWithPopup,
+  signOut,
+} from "firebase/auth";
+
 export async function signInWithGoogleForIdToken(): Promise<string> {
   const apiKey = process.env.NEXT_PUBLIC_FIREBASE_API_KEY;
   const authDomain = process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN;
@@ -9,11 +17,6 @@ export async function signInWithGoogleForIdToken(): Promise<string> {
   if (!apiKey || !authDomain || !projectId || !appId) {
     throw new Error("Missing NEXT_PUBLIC_FIREBASE_* configuration.");
   }
-
-  const [
-    { getApps, initializeApp },
-    { getAuth, GoogleAuthProvider, signInWithPopup, signOut },
-  ] = await Promise.all([import("firebase/app"), import("firebase/auth")]);
 
   const app = getApps().length
     ? getApps()[0]
