@@ -10,6 +10,15 @@ service cloud.firestore {
     match /admins/{email} {
       allow read, write: if false;
     }
+    match /problems/{problemId} {
+      allow read, write: if false;
+    }
+    match /submissions/{submissionId} {
+      allow read, write: if false;
+    }
+    match /submitCooldowns/{lockId} {
+      allow read, write: if false;
+    }
     match /{document=**} {
       allow read, write: if false;
     }

@@ -1,0 +1,15 @@
+[Unit]
+Description=Bytes2Bots Pull-Based Eval Worker
+After=network-online.target docker.service
+Requires=docker.service
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/b2b/eval-worker
+ExecStart=/opt/b2b/eval-worker/run.sh
+Restart=always
+RestartSec=5
+User=b2bworker
+
+[Install]
+WantedBy=multi-user.target
