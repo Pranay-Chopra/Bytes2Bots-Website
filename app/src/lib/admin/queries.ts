@@ -7,6 +7,7 @@ import {
   getSuperAdminEmails,
 } from "@/lib/env";
 import { getAdminAuth, getAdminDb } from "@/lib/firebase/admin";
+import { toPaymentInfo } from "@/lib/payments/store";
 import {
   DIFFICULTY_OPTIONS,
   type DifficultyOption,
@@ -171,6 +172,7 @@ export async function listTeams(): Promise<AdminTeamSummary[]> {
       college: typeof d.college === "string" ? d.college : "",
       difficulty: d.difficulty,
       memberCount,
+      payment: toPaymentInfo(d),
       createdAt: toIsoString(d.createdAt),
       updatedAt: toIsoString(d.updatedAt),
     });
@@ -218,6 +220,8 @@ export async function getTeamDetail(
         email: typeof u.email === "string" ? u.email : "",
         college: typeof u.college === "string" ? u.college : "",
         mobile: typeof u.mobile === "string" ? u.mobile : "",
+        gender: typeof u.gender === "string" ? u.gender : "",
+        ieeeNumber: typeof u.ieeeNumber === "string" ? u.ieeeNumber : "",
         disabled: u.disabled === true,
         createdAt: toIsoString(u.createdAt),
       };
@@ -231,6 +235,7 @@ export async function getTeamDetail(
     college: typeof d.college === "string" ? d.college : "",
     difficulty,
     memberCount: Math.max(members.length, authUids.length),
+    payment: toPaymentInfo(d),
     createdAt: toIsoString(d.createdAt),
     updatedAt: toIsoString(d.updatedAt),
     members,
@@ -366,6 +371,7 @@ export async function updateTeam(options: {
       college: nextCollege,
       difficulty: nextDifficulty,
       memberCount,
+      payment: toPaymentInfo(current),
       createdAt: toIsoString(current.createdAt),
       updatedAt: now,
     };

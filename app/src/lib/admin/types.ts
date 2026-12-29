@@ -1,4 +1,5 @@
 import type { AdminRole } from "@/lib/auth/types";
+import type { TeamPaymentInfo } from "@/lib/payments/types";
 import type { DifficultyOption } from "@/lib/registration/types";
 
 export type AdminOverview = {
@@ -19,6 +20,7 @@ export type AdminTeamSummary = {
   college: string;
   difficulty: DifficultyOption;
   memberCount: number;
+  payment: TeamPaymentInfo;
   createdAt: string | null;
   updatedAt: string | null;
 };
@@ -30,6 +32,8 @@ export type AdminTeamMember = {
   email: string;
   college: string;
   mobile: string;
+  gender: string;
+  ieeeNumber: string;
   disabled: boolean;
   createdAt: string | null;
 };

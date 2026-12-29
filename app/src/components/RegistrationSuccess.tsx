@@ -1,6 +1,8 @@
-import Link from "next/link";
+"use client";
+
+import { useState } from "react";
 import { CopyControl } from "@/components/CopyControl";
-import { accentBtn } from "@/components/styles";
+import { PaymentPanel } from "@/components/PaymentPanel";
 import type { RegistrationResult } from "@/lib/registration/types";
 
 const DIFFICULTY_LABELS: Record<string, string> = {
@@ -14,18 +16,30 @@ function difficultyLabel(code: string): string {
 }
 
 export function RegistrationSuccess({ data }: { data: RegistrationResult }) {
-  const { team, participants } = data;
+  const { team, participants, payment } = data;
+  const [paid, setPaid] = useState(false);
 
   return (
     <div className="mx-auto w-full max-w-2xl">
       <p className="flex items-center gap-3 font-mono text-[11px] font-medium tracking-[0.08em] text-muted uppercase">
         <span className="text-accent">[Registered]</span>
         <span aria-hidden="true" className="h-px w-10 bg-line-strong" />
-        Team confirmed
+        {paid ? "Payment received" : "Payment pending"}
       </p>
       <h1 className="mt-4 text-3xl leading-[1.12] font-extrabold tracking-tight text-balance text-ink sm:text-4xl">
-        You&apos;re in, {team.name}.
+        {paid ? "You're in" : "Almost there"}, {team.name}.
       </h1>
+
+      <h2 className="mt-8 mb-3 font-display text-[17px] font-bold tracking-tight text-ink">
+        Team fee
+      </h2>
+      <PaymentPanel
+        teamName={team.name}
+        payment={payment}
+        payer={{ name: participants[0].name, email: participants[0].email }}
+        autoStart
+        onPaid={() => setPaid(true)}
+      />
 
       <dl className="mt-8 grid gap-px overflow-hidden rounded-2xl border border-line bg-line sm:grid-cols-2">
         <div className="bg-surface p-6">
@@ -99,12 +113,6 @@ export function RegistrationSuccess({ data }: { data: RegistrationResult }) {
         somewhere safe before closing this tab — you can log in with your email
         or UID and password, and we can&apos;t show this screen again.
       </p>
-
-      <div className="mt-8">
-        <Link href="/login" prefetch={false} className={accentBtn}>
-          Go to login
-        </Link>
-      </div>
     </div>
   );
 }

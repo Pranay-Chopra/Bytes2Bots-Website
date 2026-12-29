@@ -6,7 +6,8 @@ import {
   verifySameOrigin,
 } from "@/lib/auth/security";
 import { getAdminAuth, getAdminDb } from "@/lib/firebase/admin";
-import type { RegistrationResult } from "@/lib/registration/types";
+import { toPaymentInfo } from "@/lib/payments/store";
+import type { Gender, RegistrationResult } from "@/lib/registration/types";
 import {
   formatParticipantUid,
   generateTeamId,
@@ -55,7 +56,11 @@ export async function POST(request: Request) {
     );
   }
 
-  const { teamName, college, difficulty, members } = parsed.data;
+  const { teamName, college, difficulty, allRasMembers, members } = parsed.data;
+  const pricing = {
+    allGirls: members.every((m) => m.gender === "female"),
+    rasStatus: allRasMembers ? ("pending" as const) : ("none" as const),
+  };
   const normalizedName = normalizeTeamName(teamName);
   const teamSlug = toTeamUidSlug(teamName);
   if (teamSlug.length < 2) {
@@ -129,6 +134,8 @@ export async function POST(request: Request) {
       college: string;
       mobile: string;
       email: string;
+      gender: Gender;
+      ieeeNumber: string | null;
     }> = [];
 
     for (let i = 0; i < members.length; i++) {
@@ -146,6 +153,8 @@ export async function POST(request: Request) {
           college: m.college,
           mobile: m.mobile,
           email: m.email,
+          gender: m.gender,
+          ieeeNumber: m.ieeeNumber,
         });
       } catch (err) {
         await rollbackAuthUsers();
@@ -217,6 +226,8 @@ export async function POST(request: Request) {
         college: string;
         mobile: string;
         email: string;
+        gender: Gender;
+        ieeeNumber: string | null;
         participantUid: string;
         lowerUid: string;
       }> = [];
@@ -254,6 +265,7 @@ export async function POST(request: Request) {
         memberUids: assignedMembers.map((m) => m.participantUid),
         memberAuthUids: assignedMembers.map((m) => m.authUid),
         memberCount: assignedMembers.length,
+        ...pricing,
         createdAt: now,
       });
 
@@ -270,6 +282,8 @@ export async function POST(request: Request) {
           email: m.email,
           college: m.college,
           mobile: m.mobile,
+          gender: m.gender,
+          ieeeNumber: m.ieeeNumber,
           role: "participant",
           disabled: false,
           createdAt: now,
@@ -288,11 +302,16 @@ export async function POST(request: Request) {
           email: m.email,
           participantUid: m.participantUid,
         })),
+        payment: toPaymentInfo(pricing),
       };
     });
 
     return jsonNoStore(
-      { team: result.team, participants: result.participants },
+      {
+        team: result.team,
+        participants: result.participants,
+        payment: result.payment,
+      },
       { status: 201 },
     );
   } catch (err) {
