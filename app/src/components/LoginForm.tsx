@@ -12,6 +12,7 @@ interface SessionUser {
   authType: "participant" | "admin";
   participantUid?: string | null;
   teamId?: string | null;
+  unregistered?: boolean;
   displayName?: string | null;
 }
 
@@ -50,7 +51,12 @@ export function LoginForm() {
           setSession(user);
           if (user?.authType === "admin") {
             router.replace("/admin");
+          } else if (user?.unregistered) {
+            router.replace("/payment");
           }
+        } else if (res.status === 401) {
+          // Next.js can restore this page with the last user still in state.
+          setSession(null);
         }
       } catch {
         // Ignore network errors on initial session check.
@@ -98,6 +104,13 @@ export function LoginForm() {
 
       if (!res.ok || !data?.user) {
         setError(data?.error ?? "Unable to sign in. Please try again.");
+        return;
+      }
+
+      const next = new URLSearchParams(window.location.search).get("next");
+      if (data.user.unregistered || next === "/payment") {
+        setPassword("");
+        router.replace("/payment");
         return;
       }
 

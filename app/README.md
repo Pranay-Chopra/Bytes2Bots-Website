@@ -48,3 +48,26 @@ event dates, team size, Round 01 mode/duration, Round 02 build-session
 duration, judging criteria, category briefs/constraints/scoring, rules
 details, contact email/phone. Replace the hero `PhotoPlate` contents with a
 real event photo once one exists (swap the placeholder block for an `<img>`).
+
+## Team fee and Razorpay
+
+Fees and their precedence (early bird > all-girls > IEEE RAS > standard) live
+in `src/lib/payments/pricing.ts`.
+
+Teams register by paying. `/api/register` creates the members' Auth accounts
+and a Razorpay order, and the team itself is created only when the order is
+paid. If checkout is closed, submitting the form again replaces the unpaid
+attempt.
+
+Teams on the RAS rate are the exception. They're created as pending, an admin
+checks their IEEE membership numbers in the Teams & Users tab, and they then
+pay on `/payment`.
+
+To go live, fill in the `RAZORPAY_*`, `SMTP_*` and `MAIL_FROM` variables from
+`.env.example`, then add a webhook in the Razorpay Dashboard:
+
+- URL: `https://<domain>/api/payments/webhook`
+- Events: `payment.captured` and `settlement.processed`
+
+`payment.captured` marks a team as paid. The confirmation email goes out only
+on `settlement.processed`, when Razorpay pays the money out to the bank account.

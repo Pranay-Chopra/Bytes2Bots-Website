@@ -1,4 +1,10 @@
-import { DIFFICULTY_OPTIONS, TEAM_SIZE, type DifficultyOption } from "./types";
+import {
+  DIFFICULTY_OPTIONS,
+  GENDER_OPTIONS,
+  TEAM_SIZE,
+  type DifficultyOption,
+  type Gender,
+} from "./types";
 
 export interface ValidatedMember {
   name: string;
@@ -6,12 +12,15 @@ export interface ValidatedMember {
   mobile: string;
   email: string;
   password: string;
+  gender: Gender;
+  ieeeNumber: string | null;
 }
 
 export interface ValidatedRegistration {
   teamName: string;
   college: string;
   difficulty: DifficultyOption;
+  allRasMembers: boolean;
   members: ValidatedMember[];
 }
 
@@ -21,6 +30,8 @@ export type ValidationOutcome =
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MOBILE_RE = /^\+?\d{10,15}$/;
+// Shape check only; an admin confirms the membership itself.
+const IEEE_NUMBER_RE = /^\d{5,12}$/;
 
 function collapseSpaces(value: string): string {
   return value.trim().replace(/\s+/g, " ");
@@ -60,6 +71,8 @@ export function validateRegistration(body: unknown): ValidationOutcome {
   if (!isDifficultyOption(rawDifficulty)) {
     fieldErrors.difficulty = "Select a valid difficulty (EAS, MED, or HRD).";
   }
+
+  const allRasMembers = raw.allRasMembers === true;
 
   if (!Array.isArray(raw.members)) {
     fieldErrors.members = "Members list is required.";
@@ -136,12 +149,29 @@ export function validateRegistration(body: unknown): ValidationOutcome {
         "Password must be between 8 and 128 characters.";
     }
 
+    const gender = GENDER_OPTIONS.find((g) => g === m.gender);
+    if (!gender) {
+      fieldErrors[`${prefix}.gender`] = "Select an option.";
+    }
+
+    const ieeeNumber =
+      allRasMembers && typeof m.ieeeNumber === "string"
+        ? m.ieeeNumber.trim()
+        : "";
+    if (allRasMembers && !IEEE_NUMBER_RE.test(ieeeNumber)) {
+      fieldErrors[`${prefix}.ieeeNumber`] =
+        "Enter a valid IEEE membership number (digits only).";
+    }
+
     members.push({
       name,
       college: memberCollege,
       mobile,
       email,
       password,
+      // A missing gender is a field error, so this fallback is never returned.
+      gender: gender ?? "other",
+      ieeeNumber: ieeeNumber || null,
     });
   }
 
@@ -159,6 +189,7 @@ export function validateRegistration(body: unknown): ValidationOutcome {
       teamName,
       college: teamCollege,
       difficulty: rawDifficulty as DifficultyOption,
+      allRasMembers,
       members,
     },
   };

@@ -12,6 +12,8 @@ import type {
 import { AdminProblemsTab } from "@/components/admin/AdminProblemsTab";
 import { AdminSubmissionsTab } from "@/components/admin/AdminSubmissionsTab";
 import type { AdminRole } from "@/lib/auth/types";
+import { FEE_LABELS } from "@/lib/payments/pricing";
+import type { TeamPaymentInfo } from "@/lib/payments/types";
 import {
   DIFFICULTY_OPTIONS,
   type DifficultyOption,
@@ -30,6 +32,19 @@ const DIFFICULTY_LABELS: Record<DifficultyOption, string> = {
   EAS: "Easy",
   MED: "Medium",
   HRD: "Hard",
+};
+
+const PAYMENT_LABELS: Record<TeamPaymentInfo["status"], string> = {
+  unpaid: "Unpaid",
+  paid: "Paid, not settled",
+  settled: "Settled",
+};
+
+const RAS_LABELS: Record<TeamPaymentInfo["rasStatus"], string> = {
+  none: "Not claimed",
+  pending: "Needs review",
+  verified: "Verified",
+  rejected: "Rejected",
 };
 
 const IST_FORMATTER = new Intl.DateTimeFormat("en-IN", {
@@ -318,6 +333,41 @@ export function AdminClient({ role, actorEmail, initialOverview }: Props) {
       void refreshOverview();
     } catch {
       setBannerError("Network error while updating team.");
+    } finally {
+      setTeamActionBusy(false);
+    }
+  }
+
+  async function reviewRas(teamId: string, status: "verified" | "rejected") {
+    if (teamActionBusy) return;
+    setTeamActionBusy(true);
+    setBannerError(null);
+    setBannerNotice(null);
+    try {
+      const res = await fetch(
+        `/api/admin/teams/${encodeURIComponent(teamId)}/ras`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify({ status }),
+        },
+      );
+      const json = (await res.json().catch(() => null)) as {
+        payment?: TeamPaymentInfo;
+        error?: string;
+      } | null;
+      const payment = json?.payment;
+      if (!res.ok || !payment) {
+        setBannerError(json?.error ?? "Failed to save the RAS review.");
+        return;
+      }
+      setTeams((prev) =>
+        prev.map((t) => (t.id === teamId ? { ...t, payment } : t)),
+      );
+      setBannerNotice(`IEEE RAS membership ${status}.`);
+    } catch {
+      setBannerError("Network error while saving the RAS review.");
     } finally {
       setTeamActionBusy(false);
     }
@@ -778,6 +828,7 @@ export function AdminClient({ role, actorEmail, initialOverview }: Props) {
                       <th className="px-5 py-3.5">Team</th>
                       <th className="px-5 py-3.5">Difficulty</th>
                       <th className="px-5 py-3.5">Members</th>
+                      <th className="px-5 py-3.5">Fee</th>
                       <th className="px-5 py-3.5">Registered</th>
                       <th className="px-5 py-3.5 text-right">Actions</th>
                     </tr>
@@ -808,6 +859,20 @@ export function AdminClient({ role, actorEmail, initialOverview }: Props) {
                             <td className="px-5 py-4 font-mono text-muted tabular-nums">
                               {team.memberCount}
                             </td>
+                            <td className="px-5 py-4">
+                              <span className="block font-semibold text-ink tabular-nums">
+                                ₹{team.payment.amount}
+                              </span>
+                              <span className="block text-xs text-muted">
+                                {PAYMENT_LABELS[team.payment.status]}
+                              </span>
+                              {team.payment.status === "unpaid" &&
+                                team.payment.rasStatus === "pending" && (
+                                  <span className="block text-xs font-semibold text-ink">
+                                    RAS needs review
+                                  </span>
+                                )}
+                            </td>
                             <td className="px-5 py-4 font-mono text-xs text-muted tabular-nums">
                               {formatTimestamp(team.createdAt)}
                             </td>
@@ -825,7 +890,7 @@ export function AdminClient({ role, actorEmail, initialOverview }: Props) {
 
                           {isExpanded && (
                             <tr className="border-b border-line bg-paper/70 last:border-b-0">
-                              <td colSpan={5} className="space-y-5 px-5 py-5">
+                              <td colSpan={6} className="space-y-5 px-5 py-5">
                                 {detailLoadingId === team.id ? (
                                   <p
                                     role="status"
@@ -863,11 +928,77 @@ export function AdminClient({ role, actorEmail, initialOverview }: Props) {
                                           <p className="mt-0.5 font-mono text-xs text-faint">
                                             {m.mobile || "—"}
                                           </p>
+                                          <p className="mt-0.5 text-xs text-muted">
+                                            Gender: {m.gender || "—"}
+                                            {m.ieeeNumber &&
+                                              ` · IEEE no. ${m.ieeeNumber}`}
+                                          </p>
                                         </div>
                                       ))}
                                     </div>
                                   </div>
                                 ) : null}
+
+                                <div className="space-y-2 text-sm">
+                                  <p className="font-mono text-[11px] font-medium tracking-[0.06em] text-faint uppercase">
+                                    Payment
+                                  </p>
+                                  <p>
+                                    ₹{team.payment.amount} (
+                                    {FEE_LABELS[team.payment.category]}),{" "}
+                                    {PAYMENT_LABELS[
+                                      team.payment.status
+                                    ].toLowerCase()}
+                                    {team.payment.status === "settled" &&
+                                      (team.payment.confirmationSent
+                                        ? ". Confirmation sent."
+                                        : ". Confirmation not sent yet.")}
+                                  </p>
+                                  {team.payment.paymentId && (
+                                    <p className="font-mono text-xs text-muted">
+                                      {team.payment.paymentId}
+                                    </p>
+                                  )}
+                                  {team.payment.rasStatus !== "none" && (
+                                    <p>
+                                      IEEE RAS membership:{" "}
+                                      {RAS_LABELS[team.payment.rasStatus]}
+                                    </p>
+                                  )}
+                                  {team.payment.rasStatus !== "none" &&
+                                    team.payment.status === "unpaid" && (
+                                      <div className="flex flex-wrap gap-2">
+                                        <button
+                                          type="button"
+                                          disabled={
+                                            teamActionBusy ||
+                                            team.payment.rasStatus ===
+                                              "verified"
+                                          }
+                                          onClick={() =>
+                                            void reviewRas(team.id, "verified")
+                                          }
+                                          className={`${pillBtn} disabled:opacity-50`}
+                                        >
+                                          Verify RAS
+                                        </button>
+                                        <button
+                                          type="button"
+                                          disabled={
+                                            teamActionBusy ||
+                                            team.payment.rasStatus ===
+                                              "rejected"
+                                          }
+                                          onClick={() =>
+                                            void reviewRas(team.id, "rejected")
+                                          }
+                                          className={`${pillBtn} disabled:opacity-50`}
+                                        >
+                                          Reject RAS
+                                        </button>
+                                      </div>
+                                    )}
+                                </div>
 
                                 {!isEditing && !isConfirmingDelete && (
                                   <div className="flex flex-wrap gap-2">

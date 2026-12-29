@@ -15,6 +15,8 @@ export interface AuthSession {
   provider: string;
   participantUid: string | null;
   teamId: string | null;
+  /** The team is still waiting for approval or payment. */
+  unregistered: boolean;
   displayName: string | null;
 }
 

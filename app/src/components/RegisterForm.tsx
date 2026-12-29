@@ -2,16 +2,31 @@
 
 import Link from "next/link";
 import { useId, useState, type FormEvent } from "react";
+import { confirmPayment, openCheckout } from "@/components/checkout";
+import type { Registration } from "@/components/RegisterFlow";
 import { accentBtn, ghostBtn } from "@/components/styles";
+import {
+  EARLY_BIRD_ENDS_AT,
+  FEE_LABELS,
+  FEES,
+  quoteFee,
+} from "@/lib/payments/pricing";
 import {
   TEAM_SIZE,
   DIFFICULTY_OPTIONS,
+  GENDER_OPTIONS,
+  type Gender,
   type RegistrationRequest,
-  type RegistrationResult,
+  type RegisterResponse,
   type RegistrationErrorResponse,
 } from "@/lib/registration/types";
 type Labels = Record<string, string>;
 const difficultyLabels: Labels = { EAS: "Easy", MED: "Medium", HRD: "Hard" };
+const genderLabels: Record<Gender, string> = {
+  female: "Female",
+  male: "Male",
+  other: "Other",
+};
 const panel = "rounded-3xl border border-line bg-surface p-5 sm:p-8";
 const heading = "text-2xl font-bold tracking-tight";
 const grid = "grid gap-5 sm:grid-cols-2";
@@ -38,16 +53,32 @@ export function RegisterFormSkeleton() {
   );
 }
 
-type Props = { onSuccess: (data: RegistrationResult) => void };
+type Props = { onSuccess: (data: Registration) => void };
 
 export function RegisterForm({ onSuccess }: Props) {
   const id = useId();
   const [rows, setRows] = useState(() =>
     Array.from({ length: TEAM_SIZE.min }, (_, i) => i),
   );
+  const [genders, setGenders] = useState<Record<number, Gender>>({});
+  const [allRas, setAllRas] = useState(false);
+  // Set on interaction: reading the clock during render breaks prerendering.
+  const [now, setNow] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<RegistrationErrorResponse | null>(null);
+  /** Set once a payment is made but not confirmed yet, so nobody pays twice. */
+  const [processingId, setProcessingId] = useState<string | null>(null);
   const fields = error?.fieldErrors;
+  const fee =
+    now !== null && rows.every((key) => genders[key])
+      ? quoteFee(
+          {
+            allGirls: rows.every((key) => genders[key] === "female"),
+            rasStatus: allRas ? "pending" : "none",
+          },
+          now,
+        )
+      : null;
 
   function updateRows(next: number[]) {
     if (next.length < TEAM_SIZE.min || next.length > TEAM_SIZE.max) return;
@@ -89,18 +120,20 @@ export function RegisterForm({ onSuccess }: Props) {
       teamName: read("teamName"),
       college: read("college"),
       difficulty,
-      members: rows.map((_, i) => ({
+      allRasMembers: allRas,
+      members: rows.map((key, i) => ({
         name: read(`members.${i}.name`),
         college: read(`members.${i}.college`),
         mobile: read(`members.${i}.mobile`),
         email: read(`members.${i}.email`),
         password: read(`members.${i}.password`),
+        gender: genders[key],
+        ieeeNumber: allRas ? read(`members.${i}.ieeeNumber`) : undefined,
       })),
     };
 
     setLoading(true);
     setError(null);
-    let result: RegistrationResult;
     try {
       const response = await fetch("/api/register", {
         method: "POST",
@@ -119,23 +152,44 @@ export function RegisterForm({ onSuccess }: Props) {
         );
         return;
       }
-      result = await response.json();
+
+      const data = (await response.json()) as RegisterResponse;
+      if ("registered" in data) {
+        onSuccess({ ...data, paid: false });
+        return;
+      }
+
+      const result = await openCheckout(data.checkout, {
+        teamName: request.teamName,
+        name: request.members[0].name,
+        email: request.members[0].email,
+        contact: request.members[0].mobile,
+      });
+      if (!result) {
+        setError({
+          error:
+            "Your team isn't registered yet. Pay the team fee to complete your registration.",
+        });
+        return;
+      }
+      const confirmed = await confirmPayment(result);
+      if (confirmed?.registered) {
+        onSuccess({
+          registered: confirmed.registered,
+          fee: data.checkout.quote,
+          paid: true,
+        });
+      } else {
+        setProcessingId(result.razorpay_payment_id);
+      }
     } catch {
       setError({
         error:
-          "Couldn’t confirm registration. Check your connection and try again.",
+          "Couldn’t complete registration. Check your connection and try again.",
       });
-      return;
     } finally {
       setLoading(false);
     }
-
-    form
-      .querySelectorAll<HTMLInputElement>('input[type="password"]')
-      .forEach((input) => {
-        input.value = "";
-      });
-    onSuccess(result);
   }
 
   function field(name: string, label: string, type = "text", hint?: string) {
@@ -161,6 +215,21 @@ export function RegisterForm({ onSuccess }: Props) {
           {hint && <p className="mt-1 text-sm text-muted">{hint}</p>}
           {message && <p className={errorText}>{message}</p>}
         </div>
+      </div>
+    );
+  }
+
+  if (processingId) {
+    return (
+      <div role="status" className={panel}>
+        <h1 className={heading}>Your payment is being processed</h1>
+        <p className="mt-3 leading-relaxed text-muted">
+          Don&apos;t pay again. Your team is registered as soon as the payment
+          goes through, and you can then log in with your email and password.
+        </p>
+        <p className="mt-3 font-mono text-sm break-all">
+          Payment ID: {processingId}
+        </p>
       </div>
     );
   }
@@ -263,6 +332,50 @@ export function RegisterForm({ onSuccess }: Props) {
                     "password",
                     "Use 8–128 characters.",
                   )}
+                  <div className="min-w-0">
+                    <label
+                      htmlFor={`${id}-${prefix}.gender`}
+                      className="text-sm font-semibold"
+                    >
+                      Gender
+                    </label>
+                    <select
+                      id={`${id}-${prefix}.gender`}
+                      required
+                      value={genders[key] ?? ""}
+                      onChange={(event) => {
+                        const gender = event.target.value as Gender;
+                        setGenders((prev) => ({ ...prev, [key]: gender }));
+                        setNow(Date.now());
+                      }}
+                      className={control}
+                      aria-invalid={!!fields?.[`${prefix}.gender`]}
+                      aria-describedby={
+                        fields?.[`${prefix}.gender`]
+                          ? `${id}-${prefix}.gender-note`
+                          : undefined
+                      }
+                    >
+                      <option value="" disabled>
+                        Select
+                      </option>
+                      {GENDER_OPTIONS.map((option) => (
+                        <option key={option} value={option}>
+                          {genderLabels[option]}
+                        </option>
+                      ))}
+                    </select>
+                    {fields?.[`${prefix}.gender`] && (
+                      <p
+                        id={`${id}-${prefix}.gender-note`}
+                        className={errorText}
+                      >
+                        {fields[`${prefix}.gender`]}
+                      </p>
+                    )}
+                  </div>
+                  {allRas &&
+                    field(`${prefix}.ieeeNumber`, "IEEE membership number")}
                 </div>
               </div>
             );
@@ -275,6 +388,64 @@ export function RegisterForm({ onSuccess }: Props) {
           >
             + Add member
           </button>
+        </section>
+
+        <section className={panel}>
+          <h2 className={heading}>Team fee</h2>
+          <label className="mt-6 flex items-start gap-3">
+            <input
+              type="checkbox"
+              checked={allRas}
+              onChange={(event) => {
+                setAllRas(event.target.checked);
+                setNow(Date.now());
+              }}
+              className="mt-1 size-5 shrink-0 accent-accent"
+            />
+            <span>
+              <span className="block font-semibold">
+                Everyone in our team is an IEEE RAS member
+              </span>
+              <span className="mt-1 block text-sm text-muted">
+                Add each member&apos;s IEEE membership number above. We check
+                every membership before the ₹{FEES.ras} RAS rate applies.
+              </span>
+            </span>
+          </label>
+          <div aria-live="polite" className="mt-6 border-t border-line pt-6">
+            {fee ? (
+              <>
+                <p className="text-3xl font-extrabold tracking-tight tabular-nums">
+                  ₹{fee.amount}
+                </p>
+                <p className="mt-1 text-sm font-semibold text-muted">
+                  {FEE_LABELS[fee.category]}
+                </p>
+                {fee.category === "early_bird" && (
+                  <p className="mt-2 text-sm text-muted">
+                    Pay by{" "}
+                    {new Intl.DateTimeFormat("en-IN", {
+                      timeZone: "Asia/Kolkata",
+                      day: "numeric",
+                      month: "long",
+                    }).format(EARLY_BIRD_ENDS_AT - 1)}{" "}
+                    to get this price.
+                  </p>
+                )}
+                {fee.needsRasReview && (
+                  <p className="mt-2 text-sm text-muted">
+                    We&apos;ll email you a payment link once your memberships
+                    are verified. If they can&apos;t be, the fee is ₹{FEES.base}
+                    .
+                  </p>
+                )}
+              </>
+            ) : (
+              <p className="text-sm text-muted">
+                Select each member&apos;s gender to see your team fee.
+              </p>
+            )}
+          </div>
         </section>
 
         {error && (
@@ -291,7 +462,13 @@ export function RegisterForm({ onSuccess }: Props) {
             disabled={loading}
             className={`${accentBtn} disabled:opacity-60`}
           >
-            {loading ? "Registering…" : "Register team"}
+            {loading
+              ? "Please wait…"
+              : fee && !fee.needsRasReview
+                ? `Register and pay ₹${fee.amount}`
+                : fee
+                  ? "Submit for RAS verification"
+                  : "Register team"}
           </button>
           <Link
             href="/login"
