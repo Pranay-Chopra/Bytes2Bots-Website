@@ -82,6 +82,40 @@ interface CaseResultRow {
   message: string;
 }
 
+const POLL_FIRST_MS = 3000;
+const POLL_MAX_MS = 60_000;
+// Matches the server's limit on ids per request.
+const POLL_MAX_IDS = 10;
+
+function isActive(s: SubmissionRow): boolean {
+  return s.status === "queued" || s.status === "running";
+}
+
+/** Merges fetched rows, returning `prev` itself when nothing changed. */
+function mergeSubmissions(
+  prev: SubmissionRow[],
+  fetched: SubmissionRow[],
+): SubmissionRow[] {
+  const byId = new Map(fetched.map((s) => [s.id, s]));
+  let changed = false;
+  const merged = prev.map((old) => {
+    const next = byId.get(old.id);
+    byId.delete(old.id);
+    if (!next) return old;
+    if (
+      next.status === old.status &&
+      next.score === old.score &&
+      next.finishedAt === old.finishedAt
+    ) {
+      return old;
+    }
+    changed = true;
+    return next;
+  });
+  if (byId.size === 0) return changed ? merged : prev;
+  return [...byId.values(), ...merged];
+}
+
 function defaultFilename(track: Track, exts: string[]): string {
   if (track === "opencv") return "solution.py";
   if (track === "micropython") return "main.py";
@@ -305,18 +339,26 @@ export function ProblemWorkspace({ problemId }: { problemId: string }) {
   } | null>(null);
   const [simReplay, setSimReplay] = useState<SimReplayPayload | null>(null);
 
-  const refreshSubmissions = useCallback(async () => {
-    const res = await fetch("/api/submissions", { cache: "no-store" });
-    if (res.status === 401) {
-      router.replace("/login");
-      return;
-    }
-    if (!res.ok) return;
-    const data = (await res.json()) as { submissions?: SubmissionRow[] };
-    setSubmissions(
-      (data.submissions ?? []).filter((s) => s.problemId === problemId),
-    );
-  }, [problemId, router]);
+  /** Fetches the given submissions, or the team's whole recent list. */
+  const fetchSubmissions = useCallback(
+    async (ids?: string) => {
+      const query = ids ? `?ids=${encodeURIComponent(ids)}` : "";
+      const res = await fetch(`/api/submissions${query}`, {
+        cache: "no-store",
+      });
+      if (res.status === 401) {
+        router.replace("/login");
+        return;
+      }
+      if (!res.ok) return;
+      const data = (await res.json()) as { submissions?: SubmissionRow[] };
+      const rows = (data.submissions ?? []).filter(
+        (s) => s.problemId === problemId,
+      );
+      setSubmissions((prev) => (ids ? mergeSubmissions(prev, rows) : rows));
+    },
+    [problemId, router],
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -372,19 +414,54 @@ export function ProblemWorkspace({ problemId }: { problemId: string }) {
     };
   }, [problemId, router]);
 
-  const hasActiveJobs = useMemo(
+  const activeIds = useMemo(
     () =>
-      submissions.some((s) => s.status === "queued" || s.status === "running"),
+      submissions
+        .filter(isActive)
+        .slice(0, POLL_MAX_IDS)
+        .map((s) => s.id)
+        .join(","),
     [submissions],
   );
 
+  // Every poll costs Firestore reads, so check less often the longer a job
+  // takes and stop while the tab is in the background.
   useEffect(() => {
-    if (!hasActiveJobs) return;
-    const id = window.setInterval(() => {
-      void refreshSubmissions();
-    }, 2500);
-    return () => window.clearInterval(id);
-  }, [hasActiveJobs, refreshSubmissions]);
+    if (!activeIds) return;
+    let stopped = false;
+    let polling = false;
+    let delay = POLL_FIRST_MS;
+    let timer: number | null = null;
+
+    function schedule() {
+      timer = window.setTimeout(() => void poll(), delay);
+      delay = Math.min(delay * 1.5, POLL_MAX_MS);
+    }
+    async function poll() {
+      timer = null;
+      if (document.hidden) return;
+      polling = true;
+      try {
+        await fetchSubmissions(activeIds);
+      } catch {
+        // Network error: the next poll retries.
+      } finally {
+        polling = false;
+      }
+      if (!stopped) schedule();
+    }
+    function onVisibilityChange() {
+      if (!document.hidden && timer === null && !polling) void poll();
+    }
+
+    schedule();
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      stopped = true;
+      if (timer !== null) window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [activeIds, fetchSubmissions]);
 
   useEffect(() => {
     if (cooldownUntil <= nowMs) return;
@@ -468,8 +545,8 @@ export function ProblemWorkspace({ problemId }: { problemId: string }) {
         setSelectedSubId(body.id);
         setPreviewText(null);
         setSimReplay(null);
+        await fetchSubmissions(body.id);
       }
-      await refreshSubmissions();
     } catch (err) {
       setSubmitError(err instanceof Error ? err.message : "Submission failed.");
     } finally {
@@ -559,11 +636,12 @@ export function ProblemWorkspace({ problemId }: { problemId: string }) {
       setSubmitSuccess(
         `Queued submission ${finData.id ?? upData.submissionId}`,
       );
-      setSelectedSubId(finData.id ?? upData.submissionId);
+      const submissionId = finData.id ?? upData.submissionId;
+      setSelectedSubId(submissionId);
       setPreviewText(null);
       setSimReplay(null);
       setSelectedFile(null);
-      await refreshSubmissions();
+      await fetchSubmissions(submissionId);
     } catch (err) {
       setSubmitError(err instanceof Error ? err.message : "Upload failed.");
     } finally {
@@ -798,7 +876,7 @@ export function ProblemWorkspace({ problemId }: { problemId: string }) {
           </h2>
           <button
             type="button"
-            onClick={() => void refreshSubmissions()}
+            onClick={() => void fetchSubmissions()}
             className="btn rounded-full border border-line-strong bg-surface px-4 py-1.5 font-display text-xs font-bold text-ink hover:border-ink"
           >
             Refresh

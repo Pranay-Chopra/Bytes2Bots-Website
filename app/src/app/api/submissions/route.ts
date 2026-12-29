@@ -1,3 +1,4 @@
+import type { DocumentSnapshot } from "firebase-admin/firestore";
 import {
   isJsonRequest,
   isSafeDocId,
@@ -126,7 +127,13 @@ export async function POST(req: Request) {
   }
 }
 
-export async function GET() {
+const MAX_POLL_IDS = 10;
+
+/**
+ * Lists the team's recent submissions. Pass `?ids=a,b` to read only those
+ * documents, so waiting for a result doesn't re-read the whole list.
+ */
+export async function GET(req: Request) {
   const auth = await requireRole(["participant"]);
   if (auth.response) return auth.response;
   const teamId = auth.session.teamId;
@@ -134,15 +141,29 @@ export async function GET() {
     return jsonNoStore({ submissions: [] });
   }
 
-  const snap = await getAdminDb()
-    .collection("submissions")
-    .where("teamId", "==", teamId)
-    .orderBy("submittedAt", "desc")
-    .limit(50)
-    .get();
+  const collection = getAdminDb().collection("submissions");
+  const idsParam = new URL(req.url).searchParams.get("ids");
+  let docs: DocumentSnapshot[];
+  if (idsParam !== null) {
+    const ids = [...new Set(idsParam.split(","))];
+    if (ids.length > MAX_POLL_IDS || !ids.every(isSafeDocId)) {
+      return jsonNoStore({ error: "Invalid submission IDs." }, { status: 400 });
+    }
+    const snaps = await getAdminDb().getAll(
+      ...ids.map((id) => collection.doc(id)),
+    );
+    docs = snaps.filter((s) => s.exists && s.data()?.teamId === teamId);
+  } else {
+    const snap = await collection
+      .where("teamId", "==", teamId)
+      .orderBy("submittedAt", "desc")
+      .limit(50)
+      .get();
+    docs = snap.docs;
+  }
 
-  const submissions = snap.docs.map((doc) => {
-    const d = doc.data();
+  const submissions = docs.map((doc) => {
+    const d = doc.data() ?? {};
     return {
       id: doc.id,
       problemId: d.problemId,
