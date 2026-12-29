@@ -103,6 +103,11 @@ export function LoginForm() {
 
       setPassword("");
       setSession(data.user);
+      if (data.user.authType === "participant") {
+        router.replace("/problems");
+      } else if (data.user.authType === "admin") {
+        router.replace("/admin");
+      }
     } catch {
       setError("Network error. Please try again.");
     } finally {
@@ -264,6 +269,25 @@ export function LoginForm() {
                 Open leaderboard
               </Link>
             </div>
+          </div>
+        )}
+
+        {session.authType === "participant" && (
+          <div className="grid gap-2 sm:grid-cols-2">
+            <Link
+              href="/problems"
+              prefetch={false}
+              className="inline-flex min-h-11 items-center justify-center rounded-md bg-zinc-900 px-4 text-sm font-medium text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-zinc-200"
+            >
+              Open problems
+            </Link>
+            <Link
+              href="/leaderboard"
+              prefetch={false}
+              className="inline-flex min-h-11 items-center justify-center rounded-md border border-zinc-300 px-4 text-sm font-medium text-zinc-900 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-100 dark:hover:bg-zinc-800"
+            >
+              Open leaderboard
+            </Link>
           </div>
         )}
 
