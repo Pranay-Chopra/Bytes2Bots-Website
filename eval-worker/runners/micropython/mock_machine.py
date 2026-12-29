@@ -4,6 +4,8 @@ import sys
 MAX_EVENTS = 10000
 _EVENTS = []
 _CLOCK_US = 0
+_DIGITAL_IN = {}
+_ANALOG_IN = {}
 
 
 def _log(kind, data):
@@ -11,6 +13,16 @@ def _log(kind, data):
         entry = {"t_us": _CLOCK_US, "kind": kind}
         entry.update(data)
         _EVENTS.append(entry)
+
+
+def _sample_timeline(tl, t_us, default_val):
+    val = default_val
+    for item in tl:
+        if int(item[0]) <= t_us:
+            val = int(item[1])
+        else:
+            break
+    return val
 
 
 class Pin:
@@ -22,11 +34,21 @@ class Pin:
     def __init__(self, pin_id, mode=-1, pull=-1, value=0):
         self.id = pin_id
         self.mode = mode
-        self._val = int(bool(value)) if value is not None else 0
+        self.pull = pull
+        if value is not None:
+            self._val = int(bool(value))
+        elif pull == Pin.PULL_UP:
+            self._val = 1
+        else:
+            self._val = 0
         _log("pin_init", {"pin": self.id, "mode": mode, "pull": pull, "value": self._val})
 
     def value(self, v=None):
         if v is None:
+            if self.mode != Pin.OUT:
+                tl = _DIGITAL_IN.get(str(self.id))
+                if tl:
+                    return int(bool(_sample_timeline(tl, _CLOCK_US, self._val)))
             return self._val
         self._val = int(bool(v))
         _log("pin_write", {"pin": self.id, "value": self._val})
@@ -42,9 +64,9 @@ class Pin:
 class PWM:
     def __init__(self, pin, freq=1000, duty=0, duty_u16=0):
         self.pin = pin.id if isinstance(pin, Pin) else pin
-        self._freq = freq
-        self._duty = duty_u16 if duty_u16 else duty
-        _log("pwm_init", {"pin": self.pin, "freq": freq, "duty": self._duty})
+        self._freq = int(freq)
+        self._duty = int(duty_u16 if duty_u16 else duty)
+        _log("pwm_init", {"pin": self.pin, "freq": self._freq, "duty": self._duty})
 
     def freq(self, f=None):
         if f is None:
@@ -70,8 +92,10 @@ class ADC:
         self._mock_val = 0
 
     def read(self):
-        _log("adc_read", {"pin": self.pin, "value": self._mock_val})
-        return self._mock_val
+        tl = _ANALOG_IN.get(str(self.pin))
+        val = _sample_timeline(tl, _CLOCK_US, self._mock_val) if tl else self._mock_val
+        _log("adc_read", {"pin": self.pin, "value": val})
+        return val
 
     def read_u16(self):
         return self.read()
@@ -106,10 +130,24 @@ class _UTimeModule:
         self.sleep_us(int(ms) * 1000)
 
     def sleep(self, sec):
-        self.sleep_us(int(float(sec) * 1_000_000))
+        self.sleep_us(int(float(sec) * 1000000))
 
 
-def install(out_trace_path):
+def install(out_trace_path, scenario=None):
+    global _EVENTS, _CLOCK_US, _DIGITAL_IN, _ANALOG_IN
+    _EVENTS = []
+    _CLOCK_US = 0
+    _DIGITAL_IN = {}
+    _ANALOG_IN = {}
+
+    if isinstance(scenario, dict):
+        d_raw = scenario.get("digitalInputs") or {}
+        for k, tl in d_raw.items():
+            _DIGITAL_IN[str(k)] = sorted(tl, key=lambda x: int(x[0]))
+        a_raw = scenario.get("analogInputs") or {}
+        for k, tl in a_raw.items():
+            _ANALOG_IN[str(k)] = sorted(tl, key=lambda x: int(x[0]))
+
     sys.modules["machine"] = sys.modules[__name__]
     sys.modules["utime"] = _UTimeModule()
 

@@ -13,6 +13,8 @@ import pybullet_data
 def load_module(path: Path, name: str):
     sys.path.insert(0, str(path.parent))
     spec = importlib.util.spec_from_file_location(name, path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"Could not load module: {path}")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -28,8 +30,8 @@ def main() -> None:
         raise FileNotFoundError("Expected controller.py or main.py in submission.")
 
     ctrl_mod = load_module(entries[0], "submission_ctrl")
-    if not hasattr(ctrl_mod, "control"):
-        raise AttributeError("Submission must define control(obs, t).")
+    if not hasattr(ctrl_mod, "control") or not callable(ctrl_mod.control):
+        raise AttributeError("Submission must define callable control(obs, t).")
 
     client = p.connect(p.DIRECT)
     p.setAdditionalSearchPath(pybullet_data.getDataPath(), physicsClientId=client)
@@ -64,8 +66,10 @@ def main() -> None:
         }
         action = ctrl_mod.control(obs, round(s * dt, 4))
         if isinstance(action, (list, tuple)) and len(action) == 3:
-            force = [float(np.clip(v, -20.0, 20.0)) for v in action]
-            p.applyExternalForce(bot_id, -1, force, [0, 0, 0], p.WORLD_FRAME, physicsClientId=client)
+            vals = [float(v) for v in action]
+            if all(np.isfinite(vals)):
+                force = [float(np.clip(v, -20.0, 20.0)) for v in vals]
+                p.applyExternalForce(bot_id, -1, force, [0, 0, 0], p.WORLD_FRAME, physicsClientId=client)
 
         p.stepSimulation(physicsClientId=client)
         if s % sample_every == 0:

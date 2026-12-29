@@ -61,6 +61,9 @@ export default function AdminPage() {
             Bytes2Bots
           </Link>
           <div className="flex items-center gap-3">
+            <Link href="/problems" prefetch={false} className={ghostBtn}>
+              Problems
+            </Link>
             <Link href="/leaderboard" prefetch={false} className={ghostBtn}>
               Leaderboard
             </Link>
@@ -78,8 +81,8 @@ export default function AdminPage() {
           Admin Console
         </h1>
         <p className="mt-3 max-w-2xl text-[15px] leading-relaxed text-muted">
-          Overview of registrations, team records, and role access. Problem
-          authoring unlocks once the event format is finalized.
+          Overview of registrations, team records, role access, problem
+          authoring, and submission reviews.
         </p>
 
         <div className="mt-8">
