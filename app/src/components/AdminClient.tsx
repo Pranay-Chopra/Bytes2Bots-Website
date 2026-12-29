@@ -9,13 +9,15 @@ import type {
   AdminTeamDetail,
   AdminTeamSummary,
 } from "@/lib/admin/types";
+import { AdminProblemsTab } from "@/components/admin/AdminProblemsTab";
+import { AdminSubmissionsTab } from "@/components/admin/AdminSubmissionsTab";
 import type { AdminRole } from "@/lib/auth/types";
 import {
   DIFFICULTY_OPTIONS,
   type DifficultyOption,
 } from "@/lib/registration/types";
 
-type TabId = "overview" | "teams" | "admins";
+type TabId = "overview" | "teams" | "problems" | "submissions" | "admins";
 type DifficultyFilter = "ALL" | DifficultyOption;
 
 const ROLE_LABELS: Record<AdminRole, string> = {
@@ -56,6 +58,7 @@ export function AdminClient({ role, actorEmail, initialOverview }: Props) {
   const router = useRouter();
   const canManageTeams = role === "super_admin" || role === "user_admin";
   const canManageAdmins = role === "super_admin";
+  const canManageEval = role === "super_admin" || role === "problem_admin";
 
   const [tab, setTab] = useState<TabId>("overview");
   const [overview, setOverview] = useState<AdminOverview>(initialOverview);
@@ -501,6 +504,12 @@ export function AdminClient({ role, actorEmail, initialOverview }: Props) {
     { id: "overview", label: "Overview" },
     ...(canManageTeams
       ? [{ id: "teams" as const, label: "Teams & Users" }]
+      : []),
+    ...(canManageEval
+      ? [
+          { id: "problems" as const, label: "Problems" },
+          { id: "submissions" as const, label: "Submissions" },
+        ]
       : []),
     ...(canManageAdmins
       ? [{ id: "admins" as const, label: "Admins & Roles" }]
@@ -1251,6 +1260,9 @@ export function AdminClient({ role, actorEmail, initialOverview }: Props) {
           </div>
         </div>
       )}
+
+      {tab === "problems" && canManageEval && <AdminProblemsTab />}
+      {tab === "submissions" && canManageEval && <AdminSubmissionsTab />}
     </div>
   );
 }
