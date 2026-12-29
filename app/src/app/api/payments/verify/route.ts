@@ -5,11 +5,13 @@ import {
   jsonNoStore,
   verifySameOrigin,
 } from "@/lib/auth/security";
-import { requireRole } from "@/lib/auth/session";
 import { getRazorpay, getRazorpayKeySecret } from "@/lib/payments/razorpay";
-import { markOrderPaid, orderBelongsToTeam } from "@/lib/payments/store";
+import { markOrderPaid } from "@/lib/payments/store";
 
-/** Called by the browser after checkout, so the page updates straight away. */
+/**
+ * Called by the browser after checkout. New teams have no login yet, so
+ * Razorpay's signature is what proves the caller made this payment.
+ */
 export async function POST(request: Request) {
   if (!verifySameOrigin(request)) {
     return jsonNoStore({ error: "Forbidden origin." }, { status: 403 });
@@ -20,9 +22,6 @@ export async function POST(request: Request) {
       { status: 415 },
     );
   }
-  const auth = await requireRole(["participant"]);
-  if (!auth.session) return auth.response;
-
   const body = (await request.json().catch(() => null)) as Record<
     string,
     unknown
@@ -45,11 +44,7 @@ export async function POST(request: Request) {
       signature,
       getRazorpayKeySecret(),
     );
-    if (
-      !valid ||
-      !auth.session.teamId ||
-      !(await orderBelongsToTeam(orderId, auth.session.teamId))
-    ) {
+    if (!valid) {
       return jsonNoStore({ error: "Invalid payment." }, { status: 400 });
     }
 
@@ -57,12 +52,15 @@ export async function POST(request: Request) {
     // Not captured yet: the payment.captured webhook will finish the job.
     if (payment.status !== "captured") return jsonNoStore({ paid: false });
 
-    await markOrderPaid({
+    const order = await markOrderPaid({
       orderId,
       paymentId,
       amountPaise: Number(payment.amount),
     });
-    return jsonNoStore({ paid: true });
+    if (!order) {
+      return jsonNoStore({ error: "Invalid payment." }, { status: 400 });
+    }
+    return jsonNoStore({ paid: true, registered: order.registered });
   } catch (err) {
     console.error("[payments/verify] Error:", err);
     return jsonNoStore(

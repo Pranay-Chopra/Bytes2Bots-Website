@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { PaymentPanel } from "@/components/PaymentPanel";
@@ -16,25 +17,28 @@ async function PaymentGate() {
   // Verifying the session reads the clock, which can't happen in a prerender.
   await connection();
   const session = await getSession();
-  const team = session?.teamId ? await getTeamPayment(session.teamId) : null;
-
-  if (!session || !team) {
+  if (!session) {
     return (
       <div className="rounded-3xl border border-line bg-surface p-5 sm:p-8">
         <h1 className="text-2xl font-bold tracking-tight">Team fee</h1>
         <p className="mt-3 text-muted">
-          {session
-            ? "This account isn't part of a team."
-            : "Log in with any team member's account to pay your team's fee."}
+          Log in with any team member&apos;s account to pay your team&apos;s
+          fee.
         </p>
-        {!session && (
-          <Link href="/login" prefetch={false} className={`${accentBtn} mt-6`}>
-            Log in
-          </Link>
-        )}
+        <Link
+          href="/login?next=/payment"
+          prefetch={false}
+          className={`${accentBtn} mt-6`}
+        >
+          Log in
+        </Link>
       </div>
     );
   }
+
+  // Only teams that registered at the IEEE RAS rate pay here.
+  const team = session.teamId ? await getTeamPayment(session.teamId) : null;
+  if (!team) redirect("/");
 
   return (
     <>

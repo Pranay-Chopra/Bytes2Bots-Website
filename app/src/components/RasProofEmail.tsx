@@ -3,10 +3,10 @@ import { ghostBtn } from "@/components/styles";
 
 const RAS_EMAIL = "ieeesbc.ras@lnmiit.ac.in";
 
-type Props = { teamId: string; teamName: string; needsRasReview: boolean };
+type Props = { teamId: string; teamName: string };
 
 /** Opens a prefilled email. mailto links can't attach files, so the team does. */
-export function RasProofEmail({ teamId, teamName, needsRasReview }: Props) {
+export function RasProofEmail({ teamId, teamName }: Props) {
   const subject = `Bytes2Bots: IEEE RAS verification for ${teamName} (${teamId})`;
   const body = [
     "Hello,",
@@ -24,11 +24,9 @@ export function RasProofEmail({ teamId, teamName, needsRasReview }: Props) {
   const href = `mailto:${RAS_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 
   return (
-    <div className="mt-6 border-t border-line pt-6">
+    <div>
       <h3 className="font-semibold">Verify your IEEE RAS memberships</h3>
       <p className="mt-1 max-w-xl text-sm leading-relaxed text-muted">
-        {!needsRasReview &&
-          "You only need this if you pay after early bird ends. "}
         Email us a picture of each member&apos;s IEEE account. The message is
         written for you; attach the pictures before you send it.
       </p>

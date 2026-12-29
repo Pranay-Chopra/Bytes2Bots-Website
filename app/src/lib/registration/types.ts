@@ -1,4 +1,5 @@
-import type { TeamPaymentInfo } from "@/lib/payments/types";
+import type { FeeQuote } from "@/lib/payments/pricing";
+import type { Checkout } from "@/lib/payments/types";
 
 export const TEAM_SIZE = {
   min: 2,
@@ -33,7 +34,7 @@ export interface RegistrationRequest {
   members: RegistrationMemberInput[];
 }
 
-export interface RegistrationResult {
+export interface RegisteredTeam {
   team: {
     id: string;
     name: string;
@@ -45,8 +46,11 @@ export interface RegistrationResult {
     email: string;
     participantUid: string;
   }>;
-  payment: TeamPaymentInfo;
 }
+
+/** Either a payment to complete, or a team awaiting IEEE RAS approval. */
+export type RegisterResponse =
+  { checkout: Checkout } | { registered: RegisteredTeam; fee: FeeQuote };
 
 export interface RegistrationErrorResponse {
   error: string;

@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useId, useState, type FormEvent } from "react";
+import { confirmPayment, openCheckout } from "@/components/checkout";
+import type { Registration } from "@/components/RegisterFlow";
 import { accentBtn, ghostBtn } from "@/components/styles";
 import {
   EARLY_BIRD_ENDS_AT,
@@ -15,7 +17,7 @@ import {
   GENDER_OPTIONS,
   type Gender,
   type RegistrationRequest,
-  type RegistrationResult,
+  type RegisterResponse,
   type RegistrationErrorResponse,
 } from "@/lib/registration/types";
 type Labels = Record<string, string>;
@@ -51,7 +53,7 @@ export function RegisterFormSkeleton() {
   );
 }
 
-type Props = { onSuccess: (data: RegistrationResult) => void };
+type Props = { onSuccess: (data: Registration) => void };
 
 export function RegisterForm({ onSuccess }: Props) {
   const id = useId();
@@ -64,6 +66,8 @@ export function RegisterForm({ onSuccess }: Props) {
   const [now, setNow] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<RegistrationErrorResponse | null>(null);
+  /** Set once a payment is made but not confirmed yet, so nobody pays twice. */
+  const [processingId, setProcessingId] = useState<string | null>(null);
   const fields = error?.fieldErrors;
   const fee =
     now !== null && rows.every((key) => genders[key])
@@ -130,7 +134,6 @@ export function RegisterForm({ onSuccess }: Props) {
 
     setLoading(true);
     setError(null);
-    let result: RegistrationResult;
     try {
       const response = await fetch("/api/register", {
         method: "POST",
@@ -149,35 +152,44 @@ export function RegisterForm({ onSuccess }: Props) {
         );
         return;
       }
-      result = await response.json();
+
+      const data = (await response.json()) as RegisterResponse;
+      if ("registered" in data) {
+        onSuccess({ ...data, paid: false });
+        return;
+      }
+
+      const result = await openCheckout(data.checkout, {
+        teamName: request.teamName,
+        name: request.members[0].name,
+        email: request.members[0].email,
+        contact: request.members[0].mobile,
+      });
+      if (!result) {
+        setError({
+          error:
+            "Your team isn't registered yet. Pay the team fee to complete your registration.",
+        });
+        return;
+      }
+      const confirmed = await confirmPayment(result);
+      if (confirmed?.registered) {
+        onSuccess({
+          registered: confirmed.registered,
+          fee: data.checkout.quote,
+          paid: true,
+        });
+      } else {
+        setProcessingId(result.razorpay_payment_id);
+      }
     } catch {
       setError({
         error:
-          "Couldn’t confirm registration. Check your connection and try again.",
+          "Couldn’t complete registration. Check your connection and try again.",
       });
-      return;
     } finally {
       setLoading(false);
     }
-
-    // Sign the first member in so checkout can open straight away. If this fails,
-    // the payment panel asks them to log in.
-    await fetch("/api/auth/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      credentials: "same-origin",
-      body: JSON.stringify({
-        identifier: request.members[0].email,
-        password: request.members[0].password,
-      }),
-    }).catch(() => null);
-
-    form
-      .querySelectorAll<HTMLInputElement>('input[type="password"]')
-      .forEach((input) => {
-        input.value = "";
-      });
-    onSuccess(result);
   }
 
   function field(name: string, label: string, type = "text", hint?: string) {
@@ -203,6 +215,21 @@ export function RegisterForm({ onSuccess }: Props) {
           {hint && <p className="mt-1 text-sm text-muted">{hint}</p>}
           {message && <p className={errorText}>{message}</p>}
         </div>
+      </div>
+    );
+  }
+
+  if (processingId) {
+    return (
+      <div role="status" className={panel}>
+        <h1 className={heading}>Your payment is being processed</h1>
+        <p className="mt-3 leading-relaxed text-muted">
+          Don&apos;t pay again. Your team is registered as soon as the payment
+          goes through, and you can then log in with your email and password.
+        </p>
+        <p className="mt-3 font-mono text-sm break-all">
+          Payment ID: {processingId}
+        </p>
       </div>
     );
   }
@@ -407,8 +434,9 @@ export function RegisterForm({ onSuccess }: Props) {
                 )}
                 {fee.needsRasReview && (
                   <p className="mt-2 text-sm text-muted">
-                    You can pay once your memberships are verified. If they
-                    can&apos;t be, the fee is ₹{FEES.base}.
+                    We&apos;ll email you a payment link once your memberships
+                    are verified. If they can&apos;t be, the fee is ₹{FEES.base}
+                    .
                   </p>
                 )}
               </>
@@ -435,10 +463,12 @@ export function RegisterForm({ onSuccess }: Props) {
             className={`${accentBtn} disabled:opacity-60`}
           >
             {loading
-              ? "Registering…"
+              ? "Please wait…"
               : fee && !fee.needsRasReview
                 ? `Register and pay ₹${fee.amount}`
-                : "Register team"}
+                : fee
+                  ? "Submit for RAS verification"
+                  : "Register team"}
           </button>
           <Link
             href="/login"

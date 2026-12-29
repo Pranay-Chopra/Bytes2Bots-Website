@@ -103,6 +103,8 @@ export function LoginForm() {
 
       setPassword("");
       setSession(data.user);
+      const next = new URLSearchParams(window.location.search).get("next");
+      if (next === "/payment") router.replace(next);
     } catch {
       setError("Network error. Please try again.");
     } finally {
@@ -242,16 +244,6 @@ export function LoginForm() {
             )}
           </dl>
         </div>
-
-        {session.teamId && (
-          <Link
-            href="/payment"
-            prefetch={false}
-            className="inline-flex min-h-11 w-full items-center justify-center rounded-md bg-zinc-900 px-4 text-sm font-medium text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-zinc-200"
-          >
-            View team fee
-          </Link>
-        )}
 
         {session.authType === "admin" && (
           <div className="space-y-3">

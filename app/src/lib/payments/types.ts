@@ -14,7 +14,8 @@ export type TeamPaymentInfo = {
   confirmationSent: boolean;
 };
 
-export type CreateOrderResponse = {
+/** What the browser needs to open Razorpay for an order. */
+export type Checkout = {
   keyId: string;
   orderId: string;
   /** Paise. */

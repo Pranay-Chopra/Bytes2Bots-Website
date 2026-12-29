@@ -1,9 +1,8 @@
-"use client";
-
-import { useState } from "react";
+import Link from "next/link";
 import { CopyControl } from "@/components/CopyControl";
-import { PaymentPanel } from "@/components/PaymentPanel";
-import type { RegistrationResult } from "@/lib/registration/types";
+import { RasProofEmail } from "@/components/RasProofEmail";
+import type { Registration } from "@/components/RegisterFlow";
+import { FEE_LABELS } from "@/lib/payments/pricing";
 
 const DIFFICULTY_LABELS: Record<string, string> = {
   EAS: "Easy",
@@ -15,16 +14,17 @@ function difficultyLabel(code: string): string {
   return DIFFICULTY_LABELS[code.toUpperCase()] ?? code;
 }
 
-export function RegistrationSuccess({ data }: { data: RegistrationResult }) {
-  const { team, participants, payment } = data;
-  const [paid, setPaid] = useState(false);
+export function RegistrationSuccess({ registered, fee, paid }: Registration) {
+  const { team, participants } = registered;
 
   return (
     <div className="mx-auto w-full max-w-2xl">
       <p className="flex items-center gap-3 font-mono text-[11px] font-medium tracking-[0.08em] text-muted uppercase">
-        <span className="text-accent">[Registered]</span>
+        <span className="text-accent">
+          [{paid ? "Registered" : "Submitted"}]
+        </span>
         <span aria-hidden="true" className="h-px w-10 bg-line-strong" />
-        {paid ? "Payment received" : "Payment pending"}
+        {paid ? "Payment received" : "Awaiting RAS verification"}
       </p>
       <h1 className="mt-4 text-3xl leading-[1.12] font-extrabold tracking-tight text-balance text-ink sm:text-4xl">
         {paid ? "You're in" : "Almost there"}, {team.name}.
@@ -33,14 +33,36 @@ export function RegistrationSuccess({ data }: { data: RegistrationResult }) {
       <h2 className="mt-8 mb-3 font-display text-[17px] font-bold tracking-tight text-ink">
         Team fee
       </h2>
-      <PaymentPanel
-        teamId={team.id}
-        teamName={team.name}
-        payment={payment}
-        payer={{ name: participants[0].name, email: participants[0].email }}
-        autoStart
-        onPaid={() => setPaid(true)}
-      />
+      <div className="rounded-2xl border border-line bg-surface p-6">
+        <p className="text-3xl font-extrabold tracking-tight tabular-nums">
+          ₹{fee.amount}
+        </p>
+        <p className="mt-1 text-sm font-semibold text-muted">
+          {FEE_LABELS[fee.category]}
+        </p>
+        {paid ? (
+          <p className="mt-4 leading-relaxed">
+            We&apos;ll email your whole team a confirmation once the funds reach
+            our account, which can take a few working days.
+          </p>
+        ) : (
+          <>
+            <p className="mt-4 mb-6 leading-relaxed">
+              Your team isn&apos;t registered until you pay. We&apos;ll email
+              you when your memberships are verified, then you can pay on the{" "}
+              <Link
+                href="/payment"
+                prefetch={false}
+                className="font-semibold underline underline-offset-4"
+              >
+                payment page
+              </Link>
+              .
+            </p>
+            <RasProofEmail teamId={team.id} teamName={team.name} />
+          </>
+        )}
+      </div>
 
       <dl className="mt-8 grid gap-px overflow-hidden rounded-2xl border border-line bg-line sm:grid-cols-2">
         <div className="bg-surface p-6">
