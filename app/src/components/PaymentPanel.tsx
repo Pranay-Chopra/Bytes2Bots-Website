@@ -3,13 +3,11 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { confirmPayment, openCheckout } from "@/components/checkout";
-import { RasProofEmail } from "@/components/RasProofEmail";
 import { accentBtn } from "@/components/styles";
 import { FEE_LABELS } from "@/lib/payments/pricing";
 import type { Checkout, TeamPaymentInfo } from "@/lib/payments/types";
 
 type Props = {
-  teamId: string;
   teamName: string;
   payment: TeamPaymentInfo;
   payer: { name: string; email: string };
@@ -22,22 +20,18 @@ function statusMessage(payment: TeamPaymentInfo): string {
   if (payment.status === "paid") {
     return "Payment received, and your team is registered. We'll email your whole team a confirmation once the funds reach our account, which can take a few working days.";
   }
-  if (payment.needsRasReview) {
-    return "We're checking your team's IEEE RAS memberships. We'll email you when you can pay here.";
-  }
   if (payment.rasStatus === "rejected" && payment.category === "base") {
     return "We couldn't verify your team's IEEE RAS memberships, so the standard fee applies. Pay it to complete your registration.";
   }
   return "Pay the fee to complete your registration. One payment covers the whole team.";
 }
 
-export function PaymentPanel({ teamId, teamName, payment, payer }: Props) {
+export function PaymentPanel({ teamName, payment, payer }: Props) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const canPay =
-    payment.status === "unpaid" && !payment.needsRasReview && !notice;
+  const canPay = payment.status === "unpaid" && !notice;
 
   async function pay() {
     if (busy) return;
@@ -111,12 +105,6 @@ export function PaymentPanel({ teamId, teamName, payment, payer }: Props) {
         >
           {busy ? "Opening payment…" : `Pay ₹${payment.amount}`}
         </button>
-      )}
-
-      {payment.needsRasReview && (
-        <div className="mt-6 border-t border-line pt-6">
-          <RasProofEmail teamId={teamId} teamName={teamName} />
-        </div>
       )}
     </section>
   );

@@ -3,15 +3,9 @@ import { FieldValue, type DocumentData } from "firebase-admin/firestore";
 import { getAdminAuth, getAdminDb } from "@/lib/firebase/admin";
 import { writeTeam, type NewTeam } from "@/lib/registration/team";
 import type { RegisteredTeam } from "@/lib/registration/types";
-import {
-  FEES,
-  quoteFee,
-  RAS_STATUSES,
-  type FeeCategory,
-  type FeeQuote,
-  type RasStatus,
-} from "./pricing";
+import { FEES, quoteFee, type FeeCategory, type FeeQuote } from "./pricing";
 import { getRazorpay, getRazorpayKeyId } from "./razorpay";
+import { isPaid, paysLater, readRasStatus } from "./status";
 import type { Checkout, TeamPaymentInfo } from "./types";
 
 // Firestore layout:
@@ -29,24 +23,11 @@ export class PaymentError extends Error {
   }
 }
 
-function readRasStatus(team: DocumentData): RasStatus {
-  return RAS_STATUSES.find((s) => s === team.rasStatus) ?? "none";
-}
-
 function quoteTeam(team: DocumentData): FeeQuote {
   return quoteFee(
     { allGirls: team.allGirls === true, rasStatus: readRasStatus(team) },
     Date.now(),
   );
-}
-
-function isPaid(team: DocumentData): boolean {
-  return team.payment?.status === "paid" || team.payment?.status === "settled";
-}
-
-/** Everyone else pays while registering, so has nothing to do on /payment. */
-function paysLater(team: DocumentData): boolean {
-  return readRasStatus(team) !== "none";
 }
 
 export function toPaymentInfo(team: DocumentData): TeamPaymentInfo {
@@ -73,7 +54,6 @@ export function toPaymentInfo(team: DocumentData): TeamPaymentInfo {
 }
 
 export async function getTeamPayment(teamId: string): Promise<{
-  teamId: string;
   teamName: string;
   payment: TeamPaymentInfo;
 } | null> {
@@ -81,7 +61,6 @@ export async function getTeamPayment(teamId: string): Promise<{
   const team = snap.data();
   if (!team || !paysLater(team)) return null;
   return {
-    teamId,
     teamName: String(team.name ?? teamId),
     payment: toPaymentInfo(team),
   };

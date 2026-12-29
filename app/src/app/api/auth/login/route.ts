@@ -6,7 +6,7 @@ import {
   jsonNoStore,
   verifySameOrigin,
 } from "@/lib/auth/security";
-import { setSessionCookie } from "@/lib/auth/session";
+import { isTeamUnregistered, setSessionCookie } from "@/lib/auth/session";
 import { getAdminAuth, getAdminDb } from "@/lib/firebase/admin";
 
 const INVALID_CREDENTIALS_MSG = "Invalid email/UID or password.";
@@ -161,6 +161,7 @@ export async function POST(request: Request) {
             ? userData.participantUid
             : null,
         teamId: typeof userData.teamId === "string" ? userData.teamId : null,
+        unregistered: await isTeamUnregistered(userData.teamId),
         displayName:
           typeof userData.displayName === "string"
             ? userData.displayName

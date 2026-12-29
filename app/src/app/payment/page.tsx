@@ -3,9 +3,10 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
+import { LogoutButton } from "@/components/LogoutButton";
 import { PaymentPanel } from "@/components/PaymentPanel";
 import { accentBtn } from "@/components/styles";
-import { getSession } from "@/lib/auth/session";
+import { getAccountSession } from "@/lib/auth/session";
 import { getTeamPayment } from "@/lib/payments/store";
 
 export const metadata: Metadata = {
@@ -16,7 +17,7 @@ export const metadata: Metadata = {
 async function PaymentGate() {
   // Verifying the session reads the clock, which can't happen in a prerender.
   await connection();
-  const session = await getSession();
+  const session = await getAccountSession();
   if (!session) {
     return (
       <div className="rounded-3xl border border-line bg-surface p-5 sm:p-8">
@@ -40,16 +41,27 @@ async function PaymentGate() {
   const team = session.teamId ? await getTeamPayment(session.teamId) : null;
   if (!team) redirect("/");
 
+  if (team.payment.needsRasReview) {
+    return (
+      <>
+        <h1 className="text-2xl font-bold tracking-tight">
+          Verification underway
+        </h1>
+        <LogoutButton />
+      </>
+    );
+  }
+
   return (
     <>
       <h1 className="text-2xl font-bold tracking-tight">Team fee</h1>
       <p className="mt-1 mb-6 break-words text-muted">{team.teamName}</p>
       <PaymentPanel
-        teamId={team.teamId}
         teamName={team.teamName}
         payment={team.payment}
         payer={{ name: session.displayName ?? "", email: session.email ?? "" }}
       />
+      <LogoutButton />
     </>
   );
 }

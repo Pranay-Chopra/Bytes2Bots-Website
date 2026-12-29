@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import type { NextResponse } from "next/server";
 import { getAllowedAdminProviders, getSessionMaxAgeMs } from "@/lib/env";
 import { getAdminAuth, getAdminDb } from "@/lib/firebase/admin";
+import { isUnregistered } from "@/lib/payments/status";
 import { resolveAdminRole } from "./roles";
 import { jsonNoStore } from "./security";
 import type { AuthSession, UserRole } from "./types";
@@ -33,7 +34,24 @@ export function clearSessionCookie(response: NextResponse): void {
   });
 }
 
+/** Whether this team still has to be approved or pay before it can take part. */
+export async function isTeamUnregistered(teamId: unknown): Promise<boolean> {
+  if (typeof teamId !== "string" || !teamId) return false;
+  const team = await getAdminDb().collection("teams").doc(teamId).get();
+  return isUnregistered(team.data() ?? {});
+}
+
+/** The logged-in user, unless their team isn't registered yet. */
 export async function getSession(): Promise<AuthSession | null> {
+  const session = await getAccountSession();
+  return session?.unregistered ? null : session;
+}
+
+/**
+ * The logged-in user, including teams that aren't registered yet. Use only for
+ * account and payment pages; everything else should use getSession().
+ */
+export async function getAccountSession(): Promise<AuthSession | null> {
   const cookieStore = await cookies();
   const sessionCookie = cookieStore.get(SESSION_COOKIE_NAME)?.value;
   if (!sessionCookie) return null;
@@ -73,6 +91,7 @@ export async function getSession(): Promise<AuthSession | null> {
             ? userData.participantUid
             : null,
         teamId: typeof userData.teamId === "string" ? userData.teamId : null,
+        unregistered: await isTeamUnregistered(userData.teamId),
         displayName:
           typeof userData.displayName === "string"
             ? userData.displayName
@@ -96,6 +115,7 @@ export async function getSession(): Promise<AuthSession | null> {
         provider,
         participantUid: null,
         teamId: null,
+        unregistered: false,
         displayName: typeof decoded.name === "string" ? decoded.name : null,
       };
     }
