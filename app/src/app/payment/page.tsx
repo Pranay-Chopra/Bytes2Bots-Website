@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { connection } from "next/server";
 import { Suspense } from "react";
 import { LogoutButton } from "@/components/LogoutButton";
 import { PaymentPanel } from "@/components/PaymentPanel";
@@ -15,8 +14,6 @@ export const metadata: Metadata = {
 };
 
 async function PaymentGate() {
-  // Verifying the session reads the clock, which can't happen in a prerender.
-  await connection();
   const session = await getAccountSession();
   if (!session) {
     return (

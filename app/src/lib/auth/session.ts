@@ -1,6 +1,6 @@
 import "server-only";
 import { cookies } from "next/headers";
-import type { NextResponse } from "next/server";
+import { connection, type NextResponse } from "next/server";
 import { getAllowedAdminProviders, getSessionMaxAgeMs } from "@/lib/env";
 import { getAdminAuth, getAdminDb } from "@/lib/firebase/admin";
 import { isUnregistered } from "@/lib/payments/status";
@@ -52,6 +52,8 @@ export async function getSession(): Promise<AuthSession | null> {
  * account and payment pages; everything else should use getSession().
  */
 export async function getAccountSession(): Promise<AuthSession | null> {
+  // Verifying the cookie reads the clock, which can't happen in a prerender.
+  await connection();
   const cookieStore = await cookies();
   const sessionCookie = cookieStore.get(SESSION_COOKIE_NAME)?.value;
   if (!sessionCookie) return null;
