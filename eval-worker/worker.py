@@ -30,7 +30,11 @@ WORKER_TRACKS = [
 ]
 CODE_CONCURRENCY = int(os.environ.get("CODE_CONCURRENCY", "2"))
 CAD_CONCURRENCY = int(os.environ.get("CAD_CONCURRENCY", "1"))
-POLL_INTERVAL_SEC = float(os.environ.get("POLL_INTERVAL_SEC", "2"))
+# New jobs arrive through a Firestore listener. This slower check only covers a
+# listener that has stopped without the worker noticing.
+BACKUP_POLL_SEC = float(os.environ.get("BACKUP_POLL_SEC", "60"))
+RETRY_MIN_SEC = 2.0
+RETRY_MAX_SEC = 60.0
 LEASE_SEC = int(os.environ.get("LEASE_SEC", "180"))
 WORK_DIR = Path(os.environ.get("WORK_DIR", "/tmp/b2b-worker"))
 TESTS_ROOT = Path(os.environ.get("TESTS_ROOT", "/opt/b2b-tests"))
@@ -164,17 +168,20 @@ def build_runner_cmd(track: str, filename: str) -> list[str]:
     raise ValueError(f"Unsupported track: {track}")
 
 
-def claim_one_job(db, tracks: list[str]) -> tuple[str, dict[str, Any]] | None:
-    if not tracks:
-        return None
-    query = (
+def queued_query(db, tracks: list[str]):
+    return (
         db.collection("submissions")
         .where(filter=FieldFilter("status", "==", "queued"))
         .where(filter=FieldFilter("track", "in", tracks))
         .order_by("submittedAt")
         .limit(5)
     )
-    candidates = list(query.stream())
+
+
+def claim_one_job(db, tracks: list[str]) -> tuple[str, dict[str, Any]] | None:
+    if not tracks:
+        return None
+    candidates = list(queued_query(db, tracks).stream())
     for snap in candidates:
         doc_ref = snap.reference
 
@@ -368,20 +375,66 @@ def process_job(db, s3, sub_id: str, sub: dict[str, Any]) -> None:
         shutil.rmtree(job_dir, ignore_errors=True)
 
 
-def run_lane(db, s3, tracks: list[str], concurrency: int) -> None:
+def ensure_listener(db, tracks: list[str], wake: threading.Event, watch):
+    """Returns a live listener that sets `wake` when queued jobs change."""
+    if watch is not None:
+        if watch.is_active:
+            return watch
+        print(f"[{WORKER_ID}] Queue listener stopped (tracks={tracks}); reconnecting.", flush=True)
+        close_listener(watch)
+    return queued_query(db, tracks).on_snapshot(lambda _docs, _changes, _read_time: wake.set())
+
+
+def close_listener(watch) -> None:
+    if watch is None:
+        return
+    try:
+        watch.unsubscribe()
+    except Exception as exc:
+        print(f"[{WORKER_ID}] Could not close queue listener: {exc!r}", flush=True)
+
+
+def run_lane(db, s3, tracks: list[str], concurrency: int, wake: threading.Event) -> None:
     if not tracks or concurrency <= 0:
         return
+
+    def on_job_done(future) -> None:
+        exc = future.exception()
+        if exc is not None:
+            print(f"[{WORKER_ID}] Job crashed (tracks={tracks}): {exc!r}", flush=True)
+        wake.set()  # A slot is free, so look for waiting jobs.
+
+    watch = None
+    retry_sec = RETRY_MIN_SEC
     with ThreadPoolExecutor(max_workers=concurrency) as pool:
         active = set()
-        while not STOP_EVENT.is_set():
-            active = {f for f in active if not f.done()}
-            if len(active) < concurrency:
-                job = claim_one_job(db, tracks)
-                if job:
-                    sub_id, data = job
-                    active.add(pool.submit(process_job, db, s3, sub_id, data))
-                    continue
-            STOP_EVENT.wait(timeout=POLL_INTERVAL_SEC)
+        while True:
+            # Clear before checking the queue: a job that arrives during the
+            # check sets this again, so the wait below returns immediately.
+            wake.clear()
+            if STOP_EVENT.is_set():
+                break
+            try:
+                active = {f for f in active if not f.done()}
+                while len(active) < concurrency and not STOP_EVENT.is_set():
+                    job = claim_one_job(db, tracks)
+                    if job is None:
+                        break
+                    future = pool.submit(process_job, db, s3, *job)
+                    active.add(future)
+                    future.add_done_callback(on_job_done)
+                # After claiming, so a listener failure can't hold up jobs.
+                watch = ensure_listener(db, tracks, wake, watch)
+            except Exception as exc:
+                # An uncaught error here would end this lane for good while the
+                # process, and so systemd, still looked healthy.
+                print(f"[{WORKER_ID}] Queue check failed (tracks={tracks}), retrying in {retry_sec:.0f}s: {exc!r}", flush=True)
+                STOP_EVENT.wait(timeout=retry_sec)
+                retry_sec = min(retry_sec * 2, RETRY_MAX_SEC)
+                continue
+            retry_sec = RETRY_MIN_SEC
+            wake.wait(timeout=BACKUP_POLL_SEC)
+        close_listener(watch)
 
 
 def main() -> None:
@@ -398,9 +451,11 @@ def main() -> None:
     code_tracks = [t for t in WORKER_TRACKS if t in ("opencv", "micropython", "embedded_c", "simulation")]
     cad_tracks = ["cad"] if "cad" in WORKER_TRACKS else []
 
+    code_wake = threading.Event()
+    cad_wake = threading.Event()
     threads = [
-        threading.Thread(target=run_lane, args=(db, s3, code_tracks, CODE_CONCURRENCY), daemon=True),
-        threading.Thread(target=run_lane, args=(db, s3, cad_tracks, CAD_CONCURRENCY), daemon=True),
+        threading.Thread(target=run_lane, args=(db, s3, code_tracks, CODE_CONCURRENCY, code_wake), daemon=True),
+        threading.Thread(target=run_lane, args=(db, s3, cad_tracks, CAD_CONCURRENCY, cad_wake), daemon=True),
     ]
     for t in threads:
         t.start()
@@ -410,11 +465,14 @@ def main() -> None:
         if time.monotonic() - last_sweep > 30:
             try:
                 sweep_expired_leases(db)
-            except Exception:
-                pass
+            except Exception as exc:
+                print(f"[{WORKER_ID}] Lease sweep failed: {exc!r}", flush=True)
             last_sweep = time.monotonic()
         STOP_EVENT.wait(timeout=2)
 
+    # Lanes may be waiting for work, so wake them to see STOP_EVENT.
+    code_wake.set()
+    cad_wake.set()
     for t in threads:
         t.join(timeout=10)
     print(f"[{WORKER_ID}] Stopped.", flush=True)
