@@ -107,12 +107,15 @@ export function LoginForm() {
         return;
       }
 
-      setPassword("");
-      setSession(data.user);
       const next = new URLSearchParams(window.location.search).get("next");
       if (data.user.unregistered || next === "/payment") {
+        setPassword("");
         router.replace("/payment");
+        return;
       }
+
+      setPassword("");
+      setSession(data.user);
     } catch {
       setError("Network error. Please try again.");
     } finally {
