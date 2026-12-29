@@ -108,6 +108,17 @@ export async function POST(req: Request) {
     updatedBy: auth.session.email ?? auth.session.uid,
   };
 
-  await getAdminDb().collection("problems").doc(id).set(doc, { merge: true });
+  try {
+    await getAdminDb().collection("problems").doc(id).create(doc);
+  } catch (err) {
+    const code = (err as { code?: number | string })?.code;
+    if (code === 6 || code === "already-exists" || code === "ALREADY_EXISTS") {
+      return jsonNoStore(
+        { error: `Problem "${id}" already exists.` },
+        { status: 409 },
+      );
+    }
+    throw err;
+  }
   return jsonNoStore({ id, ...doc }, { status: 201 });
 }

@@ -28,8 +28,9 @@ const genderLabels: Record<Gender, string> = {
 const panel = "rounded-3xl border border-line bg-surface p-5 sm:p-8";
 const heading = "text-2xl font-bold tracking-tight";
 const grid = "grid gap-5 sm:grid-cols-2";
-const control =
-  "mt-2 block min-h-12 w-full rounded-xl border border-line-strong bg-paper px-3 text-base font-normal text-ink focus:border-accent aria-invalid:border-red-600 dark:aria-invalid:border-red-400";
+const controlBase =
+  "block min-h-12 w-full rounded-xl border border-line-strong bg-paper px-3 text-base font-normal text-ink focus:border-accent aria-invalid:border-red-600 dark:aria-invalid:border-red-400";
+const control = `mt-2 ${controlBase}`;
 const errorText =
   "mt-1 block text-sm font-normal text-red-700 dark:text-red-400";
 
@@ -79,6 +80,27 @@ export function RegisterForm({ onSuccess }: Props) {
     if (next.length < TEAM_SIZE.min || next.length > TEAM_SIZE.max) return;
     setRows(next);
     setError(null);
+  }
+
+  function clearFieldError(name: string) {
+    setError((prev) => {
+      if (!prev?.fieldErrors) return prev;
+      const hasKey = name in prev.fieldErrors;
+      const memberMatch = name.match(/^(members\.\d+)\./);
+      const groupKey = memberMatch ? memberMatch[1] : null;
+      const hasGroup = Boolean(groupKey && groupKey in prev.fieldErrors);
+      const hasMembers = Boolean(memberMatch && "members" in prev.fieldErrors);
+      if (!hasKey && !hasGroup && !hasMembers) return prev;
+      const nextFields = { ...prev.fieldErrors };
+      if (hasKey) delete nextFields[name];
+      if (groupKey && hasGroup) delete nextFields[groupKey];
+      if (hasMembers) delete nextFields.members;
+      return {
+        ...prev,
+        fieldErrors:
+          Object.keys(nextFields).length > 0 ? nextFields : undefined,
+      };
+    });
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -173,6 +195,7 @@ export function RegisterForm({ onSuccess }: Props) {
           required={!name.endsWith(".college")}
           autoComplete={type === "password" ? "new-password" : "off"}
           className={control}
+          onChange={() => clearFieldError(name)}
           aria-invalid={!!message}
           aria-describedby={message || hint ? `${inputId}-note` : undefined}
         />
@@ -188,30 +211,47 @@ export function RegisterForm({ onSuccess }: Props) {
     <form noValidate onSubmit={submit} aria-busy={loading} className="text-ink">
       <fieldset disabled={loading} className="min-w-0 space-y-6">
         <section className={panel}>
-          <h2 className={heading}>Team details</h2>
+          <h1 className={heading}>Team details</h1>
           <div className={`mt-6 ${grid}`}>
             {field("teamName", "Team name")}
             {field("college", "Team college")}
-            <div>
+            <div className="min-w-0">
               <label htmlFor={id} className="text-sm font-semibold">
                 Difficulty
               </label>
-              <select
-                id={id}
-                name="difficulty"
-                className={control}
-                aria-invalid={!!fields?.difficulty}
-                aria-describedby={
-                  fields?.difficulty ? `${id}-error` : undefined
-                }
-              >
-                {DIFFICULTY_OPTIONS.map((option) => (
-                  <option key={option} value={option}>
-                    {difficultyLabels[option] ??
-                      option[0].toUpperCase() + option.slice(1)}
-                  </option>
-                ))}
-              </select>
+              <div className="relative mt-2 flex w-full items-center">
+                <select
+                  id={id}
+                  name="difficulty"
+                  onChange={() => clearFieldError("difficulty")}
+                  className={`${controlBase} appearance-none pr-10`}
+                  aria-invalid={!!fields?.difficulty}
+                  aria-describedby={
+                    fields?.difficulty ? `${id}-error` : undefined
+                  }
+                >
+                  {DIFFICULTY_OPTIONS.map((option) => (
+                    <option key={option} value={option}>
+                      {difficultyLabels[option] ??
+                        option[0].toUpperCase() + option.slice(1)}
+                    </option>
+                  ))}
+                </select>
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 shrink-0 -translate-y-1/2 text-muted"
+                >
+                  <path
+                    d="M5 7.5L10 12.5L15 7.5"
+                    stroke="currentColor"
+                    strokeWidth="1.75"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </div>
               {fields?.difficulty && (
                 <p id={`${id}-error`} className={errorText}>
                   {fields.difficulty}
