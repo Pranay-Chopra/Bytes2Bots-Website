@@ -34,6 +34,7 @@ export function RegistrationSuccess({ data }: { data: RegistrationResult }) {
         Team fee
       </h2>
       <PaymentPanel
+        teamId={team.id}
         teamName={team.name}
         payment={payment}
         payer={{ name: participants[0].name, email: participants[0].email }}

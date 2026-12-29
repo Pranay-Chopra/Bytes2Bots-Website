@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import Script from "next/script";
 import { useRef, useState } from "react";
+import { RasProofEmail } from "@/components/RasProofEmail";
 import { accentBtn } from "@/components/styles";
 import { FEE_LABELS } from "@/lib/payments/pricing";
 import type {
@@ -23,6 +24,7 @@ declare global {
 }
 
 type Props = {
+  teamId: string;
   teamName: string;
   payment: TeamPaymentInfo;
   payer: { name: string; email: string };
@@ -48,6 +50,7 @@ function statusMessage(payment: TeamPaymentInfo): string {
 }
 
 export function PaymentPanel({
+  teamId,
   teamName,
   payment: initialPayment,
   payer,
@@ -182,6 +185,13 @@ export function PaymentPanel({
         >
           {busy ? "Opening payment…" : `Pay ₹${payment.amount}`}
         </button>
+      )}
+      {payment.status === "unpaid" && payment.rasStatus === "pending" && (
+        <RasProofEmail
+          teamId={teamId}
+          teamName={teamName}
+          needsRasReview={payment.needsRasReview}
+        />
       )}
     </section>
   );

@@ -64,13 +64,16 @@ export function toPaymentInfo(team: DocumentData): TeamPaymentInfo {
   };
 }
 
-export async function getTeamPayment(
-  teamId: string,
-): Promise<{ teamName: string; payment: TeamPaymentInfo } | null> {
+export async function getTeamPayment(teamId: string): Promise<{
+  teamId: string;
+  teamName: string;
+  payment: TeamPaymentInfo;
+} | null> {
   const snap = await getAdminDb().collection("teams").doc(teamId).get();
   const team = snap.data();
   if (!team) return null;
   return {
+    teamId,
     teamName: String(team.name ?? teamId),
     payment: toPaymentInfo(team),
   };

@@ -41,6 +41,7 @@ async function PaymentGate() {
       <h1 className="text-2xl font-bold tracking-tight">Team fee</h1>
       <p className="mt-1 mb-6 break-words text-muted">{team.teamName}</p>
       <PaymentPanel
+        teamId={team.teamId}
         teamName={team.teamName}
         payment={team.payment}
         payer={{ name: session.displayName ?? "", email: session.email ?? "" }}
