@@ -11,6 +11,7 @@ import type {
 } from "@/lib/admin/types";
 import { AdminProblemsTab } from "@/components/admin/AdminProblemsTab";
 import { AdminSubmissionsTab } from "@/components/admin/AdminSubmissionsTab";
+import { RegisterForm } from "@/components/RegisterForm";
 import type { AdminRole } from "@/lib/auth/types";
 import { FEE_LABELS } from "@/lib/payments/pricing";
 import type { TeamPaymentInfo } from "@/lib/payments/types";
@@ -38,11 +39,12 @@ const PAYMENT_LABELS: Record<TeamPaymentInfo["status"], string> = {
   unpaid: "Unpaid",
   paid: "Paid, not settled",
   settled: "Settled",
+  offline: "Paid offline or waived",
 };
 
 const RAS_LABELS: Record<TeamPaymentInfo["rasStatus"], string> = {
   none: "Not claimed",
-  pending: "Needs review",
+  pending: "Pending approval",
   verified: "Verified",
   rejected: "Rejected",
 };
@@ -98,6 +100,7 @@ export function AdminClient({ role, actorEmail, initialOverview }: Props) {
   const [editName, setEditName] = useState("");
   const [editCollege, setEditCollege] = useState("");
   const [editDifficulty, setEditDifficulty] = useState<DifficultyOption>("EAS");
+  const [addingTeam, setAddingTeam] = useState(false);
   const [teamActionBusy, setTeamActionBusy] = useState(false);
   const [deleteTeamId, setDeleteTeamId] = useState<string | null>(null);
   const [deleteConfirmText, setDeleteConfirmText] = useState("");
@@ -355,6 +358,7 @@ export function AdminClient({ role, actorEmail, initialOverview }: Props) {
       );
       const json = (await res.json().catch(() => null)) as {
         payment?: TeamPaymentInfo;
+        emailSent?: boolean | null;
         error?: string;
       } | null;
       const payment = json?.payment;
@@ -365,9 +369,42 @@ export function AdminClient({ role, actorEmail, initialOverview }: Props) {
       setTeams((prev) =>
         prev.map((t) => (t.id === teamId ? { ...t, payment } : t)),
       );
-      setBannerNotice(`IEEE RAS membership ${status}.`);
+      if (status === "rejected") {
+        setBannerNotice("RAS claim rejected. The standard fee now applies.");
+      } else if (json?.emailSent) {
+        setBannerNotice("Team approved and emailed a payment link.");
+      } else {
+        setBannerError(
+          "Team approved, but the email couldn't be sent. Use “Email payment link” to try again.",
+        );
+      }
     } catch {
       setBannerError("Network error while saving the RAS review.");
+    } finally {
+      setTeamActionBusy(false);
+    }
+  }
+
+  async function emailPaymentLink(teamId: string) {
+    if (teamActionBusy) return;
+    setTeamActionBusy(true);
+    setBannerError(null);
+    setBannerNotice(null);
+    try {
+      const res = await fetch(
+        `/api/admin/teams/${encodeURIComponent(teamId)}/payment-request`,
+        { method: "POST", credentials: "same-origin" },
+      );
+      if (res.ok) {
+        setBannerNotice("Payment link emailed to the team.");
+        return;
+      }
+      const json = (await res.json().catch(() => null)) as {
+        error?: string;
+      } | null;
+      setBannerError(json?.error ?? "Failed to email the payment link.");
+    } catch {
+      setBannerError("Network error while emailing the payment link.");
     } finally {
       setTeamActionBusy(false);
     }
@@ -804,7 +841,38 @@ export function AdminClient({ role, actorEmail, initialOverview }: Props) {
             >
               {teamsBusy ? "Loading…" : "Refresh"}
             </button>
+            <button
+              type="button"
+              aria-expanded={addingTeam}
+              onClick={() => setAddingTeam((open) => !open)}
+              className={pillBtn}
+            >
+              {addingTeam ? "Cancel" : "Add team"}
+            </button>
           </div>
+
+          {addingTeam && (
+            <RegisterForm
+              onAdminAdd={({ team, emailSent }) => {
+                setAddingTeam(false);
+                // loadTeams() clears the banners, so set them afterwards.
+                void loadTeams().then(() => {
+                  if (emailSent === false) {
+                    setBannerError(
+                      `Added ${team.name} (${team.id}), but the payment email couldn't be sent. Use “Email payment link” to try again.`,
+                    );
+                  } else {
+                    setBannerNotice(
+                      emailSent
+                        ? `Added ${team.name} (${team.id}) and emailed a payment link.`
+                        : `Added ${team.name} (${team.id}).`,
+                    );
+                  }
+                });
+                void refreshOverview();
+              }}
+            />
+          )}
 
           <div className="overflow-hidden rounded-3xl border border-line bg-surface">
             {teamsBusy && !teamsLoaded ? (
@@ -869,7 +937,7 @@ export function AdminClient({ role, actorEmail, initialOverview }: Props) {
                               {team.payment.status === "unpaid" &&
                                 team.payment.rasStatus === "pending" && (
                                   <span className="block text-xs font-semibold text-ink">
-                                    RAS needs review
+                                    Pending approval
                                   </span>
                                 )}
                             </td>
@@ -980,7 +1048,7 @@ export function AdminClient({ role, actorEmail, initialOverview }: Props) {
                                           }
                                           className={`${pillBtn} disabled:opacity-50`}
                                         >
-                                          Verify RAS
+                                          Approve and ask to pay
                                         </button>
                                         <button
                                           type="button"
@@ -994,9 +1062,22 @@ export function AdminClient({ role, actorEmail, initialOverview }: Props) {
                                           }
                                           className={`${pillBtn} disabled:opacity-50`}
                                         >
-                                          Reject RAS
+                                          Reject RAS claim
                                         </button>
                                       </div>
+                                    )}
+                                  {team.payment.status === "unpaid" &&
+                                    !team.payment.needsRasReview && (
+                                      <button
+                                        type="button"
+                                        disabled={teamActionBusy}
+                                        onClick={() =>
+                                          void emailPaymentLink(team.id)
+                                        }
+                                        className={`${pillBtn} disabled:opacity-50`}
+                                      >
+                                        Email payment link
+                                      </button>
                                     )}
                                 </div>
 

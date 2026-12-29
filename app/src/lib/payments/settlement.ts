@@ -1,7 +1,7 @@
 import "server-only";
 import type { Settlements } from "razorpay/dist/types/settlements";
 import { getAdminDb } from "@/lib/firebase/admin";
-import { sendMail } from "@/lib/mail";
+import { emailTeam } from "./emails";
 import { getRazorpay } from "./razorpay";
 import { markOrderPaid, markOrderSettled } from "./store";
 
@@ -68,30 +68,16 @@ async function sendConfirmation(teamId: string): Promise<void> {
   if (!team) return;
 
   try {
-    const users = await db
-      .collection("users")
-      .where("teamId", "==", teamId)
-      .get();
-    const to = users.docs
-      .map((u) => String(u.data().email ?? ""))
-      .filter(Boolean);
-    if (to.length === 0)
-      throw new Error(`Team ${teamId} has no email address.`);
-
-    await sendMail({
-      to,
-      subject: `Bytes2Bots: payment confirmed for ${team.name}`,
-      text: [
-        `Hi ${team.name},`,
-        "",
-        `We've received your Bytes2Bots registration fee of ₹${team.payment.amount}. Your team's registration is confirmed.`,
-        "",
-        `Team ID: ${teamId}`,
-        `Payment ID: ${team.payment.paymentId}`,
-        "",
-        "Keep this email for your records.",
-      ].join("\n"),
-    });
+    await emailTeam(teamId, `Bytes2Bots: payment confirmed for ${team.name}`, [
+      `Hi ${team.name},`,
+      "",
+      `We've received your Bytes2Bots registration fee of ₹${team.payment.amount}. Your team's registration is confirmed.`,
+      "",
+      `Team ID: ${teamId}`,
+      `Payment ID: ${team.payment.paymentId}`,
+      "",
+      "Keep this email for your records.",
+    ]);
   } catch (err) {
     await teamRef.update({ "payment.confirmationClaimedAt": null });
     throw err;

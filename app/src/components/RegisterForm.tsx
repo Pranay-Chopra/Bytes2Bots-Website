@@ -53,9 +53,18 @@ export function RegisterFormSkeleton() {
   );
 }
 
-type Props = { onSuccess: (data: Registration) => void };
+export type AddedTeam = {
+  team: { id: string; name: string };
+  /** null when no payment email was needed. */
+  emailSent: boolean | null;
+};
 
-export function RegisterForm({ onSuccess }: Props) {
+type Props =
+  | { onSuccess: (data: Registration) => void; onAdminAdd?: undefined }
+  /** Adds a team from the admin console instead of registering and paying. */
+  | { onAdminAdd: (data: AddedTeam) => void; onSuccess?: undefined };
+
+export function RegisterForm({ onSuccess, onAdminAdd }: Props) {
   const id = useId();
   const [rows, setRows] = useState(() =>
     Array.from({ length: TEAM_SIZE.min }, (_, i) => i),
@@ -68,6 +77,7 @@ export function RegisterForm({ onSuccess }: Props) {
   const [error, setError] = useState<RegistrationErrorResponse | null>(null);
   /** Set once a payment is made but not confirmed yet, so nobody pays twice. */
   const [processingId, setProcessingId] = useState<string | null>(null);
+  const Heading = onAdminAdd ? "h2" : "h1";
   const fields = error?.fieldErrors;
   const fee =
     now !== null && rows.every((key) => genders[key])
@@ -135,11 +145,14 @@ export function RegisterForm({ onSuccess }: Props) {
     setLoading(true);
     setError(null);
     try {
-      const response = await fetch("/api/register", {
+      const url = onAdminAdd ? "/api/admin/teams" : "/api/register";
+      const response = await fetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "same-origin",
-        body: JSON.stringify(request),
+        body: JSON.stringify(
+          onAdminAdd ? { ...request, fee: read("fee") } : request,
+        ),
       });
       if (response.status !== 201) {
         const data = (await response
@@ -150,6 +163,11 @@ export function RegisterForm({ onSuccess }: Props) {
             ? data
             : { error: "Registration failed. Please try again." },
         );
+        return;
+      }
+
+      if (onAdminAdd) {
+        onAdminAdd((await response.json()) as AddedTeam);
         return;
       }
 
@@ -238,7 +256,7 @@ export function RegisterForm({ onSuccess }: Props) {
     <form noValidate onSubmit={submit} aria-busy={loading} className="text-ink">
       <fieldset disabled={loading} className="min-w-0 space-y-6">
         <section className={panel}>
-          <h1 className={heading}>Team details</h1>
+          <Heading className={heading}>Team details</Heading>
           <div className={`mt-6 ${grid}`}>
             {field("teamName", "Team name")}
             {field("college", "Team college")}
@@ -404,11 +422,14 @@ export function RegisterForm({ onSuccess }: Props) {
             />
             <span>
               <span className="block font-semibold">
-                Everyone in our team is an IEEE RAS member
+                {onAdminAdd
+                  ? "Everyone in the team is an IEEE RAS member"
+                  : "Everyone in our team is an IEEE RAS member"}
               </span>
               <span className="mt-1 block text-sm text-muted">
-                Add each member&apos;s IEEE membership number above. We check
-                every membership before the ₹{FEES.ras} RAS rate applies.
+                {onAdminAdd
+                  ? "Check each membership yourself before you tick this. The team won't need approval."
+                  : `Add each member's IEEE membership number above. We check every membership before the ₹${FEES.ras} RAS rate applies.`}
               </span>
             </span>
           </label>
@@ -421,7 +442,7 @@ export function RegisterForm({ onSuccess }: Props) {
                 <p className="mt-1 text-sm font-semibold text-muted">
                   {FEE_LABELS[fee.category]}
                 </p>
-                {fee.category === "early_bird" && (
+                {fee.category === "early_bird" && !onAdminAdd && (
                   <p className="mt-2 text-sm text-muted">
                     Pay by{" "}
                     {new Intl.DateTimeFormat("en-IN", {
@@ -432,7 +453,7 @@ export function RegisterForm({ onSuccess }: Props) {
                     to get this price.
                   </p>
                 )}
-                {fee.needsRasReview && (
+                {fee.needsRasReview && !onAdminAdd && (
                   <p className="mt-2 text-sm text-muted">
                     We&apos;ll email you a payment link once your memberships
                     are verified. If they can&apos;t be, the fee is ₹{FEES.base}
@@ -442,10 +463,34 @@ export function RegisterForm({ onSuccess }: Props) {
               </>
             ) : (
               <p className="text-sm text-muted">
-                Select each member&apos;s gender to see your team fee.
+                Select each member&apos;s gender to see the team fee.
               </p>
             )}
           </div>
+          {onAdminAdd && (
+            <fieldset className="mt-6 space-y-3 border-t border-line pt-6">
+              <legend className="sr-only">How the fee is handled</legend>
+              <label className="flex items-center gap-3">
+                <input
+                  type="radio"
+                  name="fee"
+                  value="offline"
+                  defaultChecked
+                  className="size-5 shrink-0 accent-accent"
+                />
+                Already paid offline, or waived
+              </label>
+              <label className="flex items-center gap-3">
+                <input
+                  type="radio"
+                  name="fee"
+                  value="online"
+                  className="size-5 shrink-0 accent-accent"
+                />
+                Email the team a link to pay online
+              </label>
+            </fieldset>
+          )}
         </section>
 
         {error && (
@@ -464,19 +509,23 @@ export function RegisterForm({ onSuccess }: Props) {
           >
             {loading
               ? "Please wait…"
-              : fee && !fee.needsRasReview
-                ? `Register and pay ₹${fee.amount}`
-                : fee
-                  ? "Submit for RAS verification"
-                  : "Register team"}
+              : onAdminAdd
+                ? "Add team"
+                : fee && !fee.needsRasReview
+                  ? `Register and pay ₹${fee.amount}`
+                  : fee
+                    ? "Submit for RAS verification"
+                    : "Register team"}
           </button>
-          <Link
-            href="/login"
-            prefetch={false}
-            className="text-sm font-semibold underline underline-offset-4"
-          >
-            Already registered? Log in
-          </Link>
+          {!onAdminAdd && (
+            <Link
+              href="/login"
+              prefetch={false}
+              className="text-sm font-semibold underline underline-offset-4"
+            >
+              Already registered? Log in
+            </Link>
+          )}
         </div>
       </fieldset>
     </form>
