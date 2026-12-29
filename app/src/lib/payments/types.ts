@@ -1,7 +1,10 @@
 import type { FeeCategory, FeeQuote, RasStatus } from "./pricing";
 
-/** paid = captured by Razorpay; settled = paid out to our bank account. */
-export type PaymentStatus = "unpaid" | "paid" | "settled";
+/**
+ * paid = captured by Razorpay; settled = paid out to our bank account;
+ * offline = added by an admin who took or waived the fee outside the site.
+ */
+export type PaymentStatus = "unpaid" | "paid" | "settled" | "offline";
 
 export type TeamPaymentInfo = {
   status: PaymentStatus;

@@ -5,12 +5,14 @@ import {
   verifySameOrigin,
 } from "@/lib/auth/security";
 import { requireRole } from "@/lib/auth/session";
+import { requestPayment } from "@/lib/payments/emails";
 import { PaymentError, reviewRas } from "@/lib/payments/store";
 
 type RouteContext = {
   params: Promise<{ teamId: string }>;
 };
 
+/** Approves or rejects a pending RAS team. Approved teams are asked to pay. */
 export async function POST(request: Request, context: RouteContext) {
   if (!verifySameOrigin(request)) {
     return jsonNoStore({ error: "Forbidden origin." }, { status: 403 });
@@ -41,7 +43,9 @@ export async function POST(request: Request, context: RouteContext) {
 
   try {
     const payment = await reviewRas(teamId, status, auth.session.email);
-    return jsonNoStore({ payment });
+    const emailSent =
+      status === "verified" ? await requestPayment(teamId, request) : null;
+    return jsonNoStore({ payment, emailSent });
   } catch (err) {
     if (err instanceof PaymentError) {
       return jsonNoStore({ error: err.message }, { status: err.status });

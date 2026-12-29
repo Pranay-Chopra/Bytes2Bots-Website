@@ -60,8 +60,11 @@ paid. If checkout is closed, submitting the form again replaces the unpaid
 attempt.
 
 Teams on the RAS rate are the exception. They're created as pending, an admin
-checks their IEEE membership numbers in the Teams & Users tab, and they then
-pay on `/payment`.
+approves them in the Teams & Users tab, and they're emailed a link to pay on
+`/payment`. Set `APP_URL` so that link uses the right domain.
+
+Super and user admins can also add teams there, either as paid offline or
+waived, or with an emailed link to pay online.
 
 To go live, fill in the `RAZORPAY_*`, `SMTP_*` and `MAIL_FROM` variables from
 `.env.example`, then add a webhook in the Razorpay Dashboard:

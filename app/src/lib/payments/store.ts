@@ -345,6 +345,29 @@ export async function markOrderSettled(
   });
 }
 
+/** Opens /payment to an unpaid team that an admin is asking to pay. */
+export async function openPaymentToTeam(
+  teamId: string,
+): Promise<{ name: string; rasVerified: boolean }> {
+  const db = getAdminDb();
+  const teamRef = db.collection("teams").doc(teamId);
+  return db.runTransaction(async (tx) => {
+    const team = (await tx.get(teamRef)).data();
+    if (!team) throw new PaymentError("Team not found.", 404);
+    if (isPaid(team)) {
+      throw new PaymentError("This team has already paid.", 409);
+    }
+    if (quoteTeam(team).needsRasReview) {
+      throw new PaymentError("Review this team's RAS claim first.", 409);
+    }
+    tx.update(teamRef, { payLater: true });
+    return {
+      name: String(team.name ?? teamId),
+      rasVerified: readRasStatus(team) === "verified" && !team.addedBy,
+    };
+  });
+}
+
 /** Records an admin's decision on a team's IEEE RAS claim. */
 export async function reviewRas(
   teamId: string,

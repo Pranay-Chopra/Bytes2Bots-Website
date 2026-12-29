@@ -6,12 +6,12 @@ export function readRasStatus(team: DocumentData): RasStatus {
 }
 
 export function isPaid(team: DocumentData): boolean {
-  return team.payment?.status === "paid" || team.payment?.status === "settled";
+  return ["paid", "settled", "offline"].includes(team.payment?.status);
 }
 
 /** Everyone else pays while registering, so has nothing to do on /payment. */
 export function paysLater(team: DocumentData): boolean {
-  return readRasStatus(team) !== "none";
+  return readRasStatus(team) !== "none" || team.payLater === true;
 }
 
 /** The team exists but still has to be approved or pay to be registered. */
