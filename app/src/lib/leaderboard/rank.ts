@@ -4,10 +4,6 @@ import type {
   RawTeamScoreRow,
 } from "./types";
 
-export type RankedTeamRow = RawTeamScoreRow & {
-  rank: number;
-};
-
 export function toFiniteNumber(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) ? value : 0;
 }
@@ -37,7 +33,9 @@ function toSortMs(iso: string | null): number {
   return Number.isFinite(ms) ? ms : Infinity;
 }
 
-export function rankTeams(rows: readonly RawTeamScoreRow[]): RankedTeamRow[] {
+export function rankTeams<T extends RawTeamScoreRow>(
+  rows: readonly T[],
+): (T & { rank: number })[] {
   const sorted = [...rows].sort((a, b) => {
     if (b.score !== a.score) return b.score - a.score;
     const aMs = toSortMs(a.lastAcceptedAt);

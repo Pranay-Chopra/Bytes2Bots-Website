@@ -1,4 +1,5 @@
 import "server-only";
+import { cacheLife, cacheTag } from "next/cache";
 import { isSafeDocId } from "@/lib/auth/security";
 import { getAdminDb } from "@/lib/firebase/admin";
 import {
@@ -17,6 +18,7 @@ import type {
 
 const CONFIG_DOC = "leaderboard";
 const SNAPSHOT_DOC = "current";
+export const LEADERBOARD_TEAMS_TAG = "leaderboard-teams";
 
 type SnapshotTeamEntry = RawTeamScoreRow & {
   members: RawMemberScoreRow[];
@@ -66,48 +68,79 @@ export async function getLeaderboardConfig(): Promise<LeaderboardConfig> {
   };
 }
 
-async function fetchLiveTeams(): Promise<RawTeamScoreRow[]> {
-  const db = getAdminDb();
-  const [teamsSnap, scoresSnap] = await Promise.all([
-    db.collection("teams").get(),
-    db.collection("teamScores").get(),
-  ]);
+type CachedTeamRow = Omit<
+  RawTeamScoreRow,
+  "score" | "solvedCount" | "lastAcceptedAt"
+>;
 
-  const scoresByTeam = new Map<
+type CachedScores = {
+  fetchedAt: string;
+  byTeam: Record<
     string,
-    { score: number; solvedCount: number; lastAcceptedAt: string | null }
-  >();
-  for (const doc of scoresSnap.docs) {
-    const d = doc.data();
-    scoresByTeam.set(doc.id, {
-      score: toFiniteNumber(d.score),
-      solvedCount: Math.max(0, Math.floor(toFiniteNumber(d.solvedCount))),
-      lastAcceptedAt: toIsoTimestamp(d.lastAcceptedAt),
-    });
-  }
+    Pick<RawTeamScoreRow, "score" | "solvedCount" | "lastAcceptedAt">
+  >;
+};
 
-  const rows: RawTeamScoreRow[] = [];
-  for (const doc of teamsSnap.docs) {
+// These two reads cost one Firestore read per team, so every viewer shares one
+// remote cache entry instead of paying for them on each page load. Teams rarely
+// change and admin edits drop the tag, so they are kept longer than scores.
+async function getCachedTeams(): Promise<CachedTeamRow[]> {
+  "use cache: remote";
+  cacheTag(LEADERBOARD_TEAMS_TAG);
+  cacheLife({ stale: 0, revalidate: 600, expire: 1200 });
+
+  const snap = await getAdminDb().collection("teams").get();
+  const rows: CachedTeamRow[] = [];
+  for (const doc of snap.docs) {
     const d = doc.data();
     if (!isDifficultyOption(d.difficulty)) continue;
-    const scoreData = scoresByTeam.get(doc.id);
-    const memberCount = Array.isArray(d.memberAuthUids)
-      ? d.memberAuthUids.length
-      : Math.max(0, Math.floor(toFiniteNumber(d.memberCount)));
-
     rows.push({
       teamId: doc.id,
       teamName: typeof d.name === "string" ? d.name : doc.id,
       college: typeof d.college === "string" ? d.college : "",
       difficulty: d.difficulty,
-      memberCount,
-      score: scoreData?.score ?? 0,
-      solvedCount: scoreData?.solvedCount ?? 0,
-      lastAcceptedAt: scoreData?.lastAcceptedAt ?? null,
+      memberCount: Array.isArray(d.memberAuthUids)
+        ? d.memberAuthUids.length
+        : Math.max(0, Math.floor(toFiniteNumber(d.memberCount))),
     });
   }
-
   return rows;
+}
+
+async function getCachedScores(): Promise<CachedScores> {
+  "use cache: remote";
+  cacheLife({ stale: 0, revalidate: 120, expire: 240 });
+
+  const snap = await getAdminDb().collection("teamScores").get();
+  const byTeam: CachedScores["byTeam"] = {};
+  for (const doc of snap.docs) {
+    const d = doc.data();
+    byTeam[doc.id] = {
+      score: toFiniteNumber(d.score),
+      solvedCount: Math.max(0, Math.floor(toFiniteNumber(d.solvedCount))),
+      lastAcceptedAt: toIsoTimestamp(d.lastAcceptedAt),
+    };
+  }
+  return { fetchedAt: new Date().toISOString(), byTeam };
+}
+
+async function fetchLiveTeams(): Promise<{
+  fetchedAt: string;
+  rows: RawTeamScoreRow[];
+}> {
+  const [teams, scores] = await Promise.all([
+    getCachedTeams(),
+    getCachedScores(),
+  ]);
+  return {
+    fetchedAt: scores.fetchedAt,
+    rows: teams.map((team) => ({
+      ...team,
+      score: scores.byTeam[team.teamId]?.score ?? 0,
+      solvedCount: scores.byTeam[team.teamId]?.solvedCount ?? 0,
+      lastAcceptedAt: scores.byTeam[team.teamId]?.lastAcceptedAt ?? null,
+    })),
+  };
 }
 
 async function fetchSnapshot(): Promise<{
@@ -195,22 +228,23 @@ export async function getLeaderboardData(options: {
 
   let source: "live" | "snapshot" = "live";
   let rawRows: RawTeamScoreRow[];
-  let updatedAt = new Date().toISOString();
+  let updatedAt: string;
 
   if (useSnapshot) {
     const snapshot = await fetchSnapshot();
     if (snapshot) {
       source = "snapshot";
       rawRows = snapshot.entries;
-      updatedAt = snapshot.frozenAt ?? config.frozenAt ?? updatedAt;
+      updatedAt =
+        snapshot.frozenAt ?? config.frozenAt ?? new Date().toISOString();
     } else {
       console.warn(
         "[leaderboard] Config is frozen but leaderboardSnapshots/current is missing; falling back to live rows.",
       );
-      rawRows = await fetchLiveTeams();
+      ({ rows: rawRows, fetchedAt: updatedAt } = await fetchLiveTeams());
     }
   } else {
-    rawRows = await fetchLiveTeams();
+    ({ rows: rawRows, fetchedAt: updatedAt } = await fetchLiveTeams());
   }
 
   const overallRanked = rankTeams(rawRows);
