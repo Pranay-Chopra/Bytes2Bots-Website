@@ -1,3 +1,4 @@
+import { revalidateTag } from "next/cache";
 import {
   AdminConflictError,
   AdminNotFoundError,
@@ -14,6 +15,7 @@ import {
   verifySameOrigin,
 } from "@/lib/auth/security";
 import { requireRole } from "@/lib/auth/session";
+import { LEADERBOARD_TEAMS_TAG } from "@/lib/leaderboard/queries";
 
 type RouteContext = {
   params: Promise<{ teamId: string }>;
@@ -114,6 +116,7 @@ export async function PATCH(request: Request, context: RouteContext) {
         ? (raw.difficulty as "EAS" | "MED" | "HRD")
         : undefined,
     });
+    revalidateTag(LEADERBOARD_TEAMS_TAG, { expire: 0 });
     return jsonNoStore({ team });
   } catch (err) {
     if (err instanceof AdminValidationError) {
@@ -145,6 +148,7 @@ export async function DELETE(request: Request, context: RouteContext) {
 
   try {
     const result = await deleteTeam(teamId);
+    revalidateTag(LEADERBOARD_TEAMS_TAG, { expire: 0 });
     return jsonNoStore(result);
   } catch (err) {
     if (err instanceof AdminNotFoundError) {

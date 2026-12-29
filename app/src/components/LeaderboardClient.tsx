@@ -1,6 +1,7 @@
 "use client";
 
-import { Fragment, useRef, useState } from "react";
+import { Fragment, useMemo, useRef, useState } from "react";
+import { rankTeams } from "@/lib/leaderboard/rank";
 import type {
   LeaderboardFilter,
   LeaderboardMemberEntry,
@@ -65,24 +66,26 @@ export function LeaderboardClient({
   >({});
   const [memberLoadingId, setMemberLoadingId] = useState<string | null>(null);
   const [memberError, setMemberError] = useState<string | null>(null);
+  // Filtering here instead of refetching keeps filter clicks free of reads.
+  const entries = useMemo(
+    () =>
+      difficulty === "ALL"
+        ? data.entries
+        : rankTeams(data.entries.filter((e) => e.difficulty === difficulty)),
+    [data.entries, difficulty],
+  );
   const reqIdRef = useRef(0);
   const memberReqIdRef = useRef(0);
 
-  async function loadLeaderboard(
-    nextDifficulty: LeaderboardFilter,
-    nextViewLive: boolean,
-    resetMembers: boolean,
-  ) {
+  async function loadLeaderboard(nextViewLive: boolean) {
     const reqId = ++reqIdRef.current;
     setLoading(true);
     setError(null);
-    if (resetMembers) {
-      setExpandedTeamId(null);
-      setMemberCache({});
-      setMemberError(null);
-    }
+    setExpandedTeamId(null);
+    setMemberCache({});
+    setMemberError(null);
 
-    const params = new URLSearchParams({ difficulty: nextDifficulty });
+    const params = new URLSearchParams({ difficulty: "ALL" });
     if (isAdmin && nextViewLive) params.set("view", "live");
 
     try {
@@ -99,7 +102,6 @@ export function LeaderboardClient({
         return;
       }
       setData(json);
-      setDifficulty(nextDifficulty);
       setViewLive(nextViewLive);
     } catch {
       if (reqId !== reqIdRef.current) return;
@@ -132,7 +134,7 @@ export function LeaderboardClient({
       }
 
       if ("frozen" in patch) {
-        await loadLeaderboard(difficulty, false, true);
+        await loadLeaderboard(false);
       } else {
         setData((prev) => ({ ...prev, config: nextConfig }));
       }
@@ -202,8 +204,7 @@ export function LeaderboardClient({
                 key={opt.value}
                 type="button"
                 aria-pressed={active}
-                disabled={loading}
-                onClick={() => void loadLeaderboard(opt.value, viewLive, false)}
+                onClick={() => setDifficulty(opt.value)}
                 className={`btn inline-flex min-h-10 items-center rounded-full border px-4 text-sm font-semibold ${
                   active
                     ? "border-ink bg-ink text-paper"
@@ -220,7 +221,7 @@ export function LeaderboardClient({
           <button
             type="button"
             disabled={loading}
-            onClick={() => void loadLeaderboard(difficulty, viewLive, true)}
+            onClick={() => void loadLeaderboard(viewLive)}
             className={toggleBtn}
           >
             {loading ? "Refreshing…" : "Refresh"}
@@ -230,7 +231,7 @@ export function LeaderboardClient({
             <button
               type="button"
               disabled={loading}
-              onClick={() => void loadLeaderboard(difficulty, !viewLive, true)}
+              onClick={() => void loadLeaderboard(!viewLive)}
               className={toggleBtn}
             >
               {viewLive ? "View frozen" : "Preview live"}
@@ -314,7 +315,7 @@ export function LeaderboardClient({
       )}
 
       <div className="overflow-hidden rounded-3xl border border-line bg-surface">
-        {data.entries.length === 0 ? (
+        {entries.length === 0 ? (
           <div className="px-6 py-12 text-center text-sm text-muted">
             {difficulty === "ALL"
               ? "No teams registered yet."
@@ -334,7 +335,7 @@ export function LeaderboardClient({
                 </tr>
               </thead>
               <tbody aria-busy={loading}>
-                {data.entries.map((entry, idx) => {
+                {entries.map((entry, idx) => {
                   const rowKey =
                     entry.teamId ||
                     `${entry.teamName}-${entry.overallRank}-${idx}`;
